@@ -10,6 +10,7 @@ using Snipnova.Application.Capture;
 using Snipnova.Application.Hotkeys;
 using Snipnova.Application.Startup;
 using Snipnova.Application.ViewModels;
+using Snipnova.Application.Windows;
 using Snipnova.Core.Settings;
 using Snipnova.Desktop.Controls;
 using Snipnova.Desktop.Views;
@@ -33,25 +34,28 @@ internal static partial class NativeHeap
 
 public sealed class SettingsWindowService(IServiceProvider services, HostWindowProvider host) : ISettingsWindowService
 {
-    private SettingsWindow? _window;
+    private readonly SingleWindowGate<SettingsWindow> _gate = new();
 
-    public void Show()
+    public void Show() => _gate.Show(Create, Open, Activate);
+
+    private SettingsWindow Create() => new(ActivatorUtilities.CreateInstance<SettingsViewModel>(services));
+
+    private void Open(SettingsWindow window)
     {
-        if (_window is null)
+        host.ActiveWindow = window;
+        // Closing the window only releases it; the application keeps running in the background.
+        window.Closed += (_, _) =>
         {
-            _window = new SettingsWindow(ActivatorUtilities.CreateInstance<SettingsViewModel>(services));
-            host.ActiveWindow = _window;
-            // Closing the window only releases it; the application keeps running in the background.
-            _window.Closed += (_, _) =>
-            {
-                _window = null;
-                host.ActiveWindow = null;
-            };
-            _window.Show();
-        }
+            _gate.Release(window);
+            if (ReferenceEquals(host.ActiveWindow, window)) host.ActiveWindow = null;
+        };
+        window.Show();
+    }
 
-        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
-        _window.Activate();
+    private static void Activate(SettingsWindow window)
+    {
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
     }
 }
 

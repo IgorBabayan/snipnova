@@ -29,8 +29,12 @@ public sealed class CapturedFrame(PixelBuffer pixels, ScreenRect virtualBounds) 
     public void Dispose() => Pixels.Dispose();
 }
 
-/// <summary>What the user picked in the capture overlay, in frame pixels.</summary>
-public sealed record CaptureSelection(CaptureMode Mode, ScreenRect FrameRect, WindowInfo? Window, bool CopyToClipboard, bool SaveToFile);
+/// <summary>
+/// What the user picked in the capture overlay, in frame pixels. <paramref name="RememberOutput"/> is false for
+/// a one-off choice (Ctrl+C), which must not replace the output targets the user has configured.
+/// </summary>
+public sealed record CaptureSelection(
+    CaptureMode Mode, ScreenRect FrameRect, WindowInfo? Window, bool CopyToClipboard, bool SaveToFile, bool RememberOutput = true);
 
 public static class WindowGeometry
 {

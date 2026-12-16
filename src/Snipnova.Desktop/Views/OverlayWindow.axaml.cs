@@ -82,6 +82,7 @@ public sealed partial class OverlayWindow : Window
             case Key.W: _session.SelectModeCommand.Execute(CaptureMode.ActiveWindow); break;
             case Key.A: _session.SelectModeCommand.Execute(CaptureMode.Application); break;
             case Key.F: _session.SelectModeCommand.Execute(CaptureMode.Fullscreen); break;
+            case Key.C when e.KeyModifiers == KeyModifiers.Control: _session.CopySelection(); break;
             case Key.C: _session.CopyToClipboard = !_session.CopyToClipboard; break;
             case Key.S: _session.SaveToFile = !_session.SaveToFile; break;
             default: e.Handled = false; break;

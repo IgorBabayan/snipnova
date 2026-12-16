@@ -149,6 +149,38 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
             Complete(new CaptureSelection(Mode, Editor.Selection, null, CopyToClipboard, SaveToFile));
     }
 
+    /// <summary>
+    /// Ctrl+C: finishes the capture with the clipboard as its only target, whatever the toolbar toggles say.
+    /// Copies the selection, the hovered window or the hovered display depending on the mode; returns false
+    /// when there is nothing to copy yet.
+    /// </summary>
+    public bool CopySelection()
+    {
+        ScreenRect rect;
+        WindowInfo? window = null;
+        switch (Mode)
+        {
+            case CaptureMode.Rectangle when Editor.HasSelection && !Editor.IsDragging:
+                rect = Editor.Selection;
+                break;
+            case CaptureMode.Application when HoveredWindow is not null && !Highlight.IsEmpty:
+                rect = Highlight;
+                window = HoveredWindow;
+                break;
+            // Without a pointer position the display that shows the toolbar is the one the user is looking at.
+            case CaptureMode.Fullscreen:
+                rect = Highlight.IsEmpty ? ToolbarMonitor.FrameRect : Highlight;
+                break;
+            default:
+                Hint = Mode == CaptureMode.Rectangle ? "Select an area first, then press Ctrl+C to copy it" : "Point at a window, then press Ctrl+C to copy it";
+                return false;
+        }
+
+        if (rect.IsEmpty) return false;
+        Complete(new CaptureSelection(Mode, rect, window, CopyToClipboard: true, SaveToFile: false, RememberOutput: false));
+        return true;
+    }
+
     [RelayCommand]
     private void CaptureAllMonitors() =>
         Complete(new CaptureSelection(CaptureMode.Fullscreen, Frame.FrameBounds, null, CopyToClipboard, SaveToFile));
@@ -287,7 +319,7 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
 
     private void UpdateHint() => Hint = Mode switch
     {
-        CaptureMode.Rectangle when Editor.HasSelection => "Enter or double-click to capture · drag to adjust · Esc to cancel",
+        CaptureMode.Rectangle when Editor.HasSelection => "Enter or double-click to capture · Ctrl+C to copy · drag to adjust · Esc to cancel",
         CaptureMode.Rectangle => "Drag to select an area · Esc to cancel",
         CaptureMode.Application => "Click a window to capture it · Esc to cancel",
         CaptureMode.Fullscreen => HasMultipleMonitors ? "Click a display to capture it · Esc to cancel" : "Click to capture the display · Esc to cancel",

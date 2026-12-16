@@ -346,6 +346,27 @@ public class CaptureCoordinatorTests
     }
 
     [Fact]
+    public async Task Copy_shortcut_copies_only_to_the_clipboard_and_keeps_the_configured_targets()
+    {
+        _settings.Current.Output.CopyToClipboard = false;
+        _settings.Current.Output.SaveToFile = true;
+        _overlay = new FakeOverlay(session =>
+        {
+            Drag(session, new(900, 100), new(1099, 249));
+            Assert.True(session.CopySelection());
+        });
+
+        var result = await Create().CaptureAsync(CaptureTrigger.Rectangle, TestContext.Current.CancellationToken);
+        Assert.True(result!.Copied);
+        Assert.Equal([(200, 150)], _clipboard.Images);
+        Assert.Empty(_storage.Saved);
+        // A one-off copy must not switch saving off for every later capture.
+        Assert.True(_settings.Current.Output.SaveToFile);
+        Assert.False(_settings.Current.Output.CopyToClipboard);
+        Assert.Equal(0, _settings.SaveCount);
+    }
+
+    [Fact]
     public async Task Settings_request_from_the_toolbar_is_forwarded()
     {
         _overlay = new FakeOverlay(session => session.OpenSettingsCommand.Execute(null));
@@ -587,6 +608,87 @@ public class CaptureOverlayViewModelTests
         Assert.True(session.SaveToFile);
         session.SaveToFile = false;
         Assert.True(session.CopyToClipboard);
+        session.Frame.Dispose();
+    }
+
+    [Fact]
+    public async Task Copy_shortcut_completes_the_rectangle_selection_for_the_clipboard_only()
+    {
+        var settings = new AppSettings();
+        settings.Output.CopyToClipboard = false;
+        settings.Output.SaveToFile = true;
+        var session = Create(settings: settings);
+        session.OnPointerPressed(new(100, 100));
+        session.OnPointerMoved(new(399, 299));
+        session.OnPointerReleased(new(399, 299));
+
+        Assert.True(session.CopySelection());
+        Assert.Equal(
+            new CaptureSelection(CaptureMode.Rectangle, new ScreenRect(100, 100, 300, 200), null, true, false, RememberOutput: false),
+            await session.Completion);
+        // The toolbar toggles describe the regular capture and are left as they were.
+        Assert.True(session.SaveToFile);
+        Assert.False(session.CopyToClipboard);
+        session.Frame.Dispose();
+    }
+
+    [Fact]
+    public void Copy_shortcut_without_a_selection_only_explains()
+    {
+        var session = Create();
+        Assert.False(session.CopySelection());
+        Assert.False(session.IsCompleted);
+        Assert.Contains("Select an area first", session.Hint);
+
+        // A selection that is still being dragged is not final yet.
+        session.OnPointerPressed(new(100, 100));
+        session.OnPointerMoved(new(300, 300));
+        Assert.False(session.CopySelection());
+        Assert.False(session.IsCompleted);
+        session.Frame.Dispose();
+    }
+
+    [Fact]
+    public async Task Copy_shortcut_copies_the_hovered_window_in_application_mode()
+    {
+        var main = new WindowInfo(2, "Document", "editor", new ScreenRect(100, 100, 600, 400), 5);
+        var session = Create(mode: CaptureMode.Application, windows: [main]);
+        Assert.False(session.CopySelection());
+        Assert.Contains("Point at a window", session.Hint);
+
+        session.OnPointerMoved(new(150, 150));
+        Assert.True(session.CopySelection());
+        var selection = await session.Completion;
+        Assert.Same(main, selection!.Window);
+        Assert.Equal((main.Bounds, true, false, false),
+            (selection.FrameRect, selection.CopyToClipboard, selection.SaveToFile, selection.RememberOutput));
+        session.Frame.Dispose();
+    }
+
+    [Fact]
+    public async Task Copy_shortcut_copies_the_hovered_display_or_the_toolbar_display_in_fullscreen_mode()
+    {
+        var hovered = Create(mode: CaptureMode.Fullscreen);
+        hovered.OnPointerMoved(new(1500, 300));
+        Assert.True(hovered.CopySelection());
+        Assert.Equal(new ScreenRect(1000, 0, 800, 600), (await hovered.Completion)!.FrameRect);
+        hovered.Frame.Dispose();
+
+        var unknown = Create(mode: CaptureMode.Fullscreen);
+        Assert.True(unknown.CopySelection());
+        Assert.Equal(new ScreenRect(0, 0, 1000, 700), (await unknown.Completion)!.FrameRect);
+        unknown.Frame.Dispose();
+    }
+
+    [Fact]
+    public void Hint_mentions_the_copy_shortcut_once_there_is_a_selection()
+    {
+        var session = Create();
+        Assert.DoesNotContain("Ctrl+C", session.Hint);
+        session.OnPointerPressed(new(100, 100));
+        session.OnPointerMoved(new(300, 300));
+        session.OnPointerReleased(new(300, 300));
+        Assert.Contains("Ctrl+C to copy", session.Hint);
         session.Frame.Dispose();
     }
 

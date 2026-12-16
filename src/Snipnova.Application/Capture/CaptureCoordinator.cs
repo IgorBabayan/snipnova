@@ -186,7 +186,8 @@ public sealed class CaptureCoordinator(
             changed = current.General.RememberLastMode;
         }
 
-        if (current.Output.CopyToClipboard != selection.CopyToClipboard || current.Output.SaveToFile != selection.SaveToFile)
+        if (selection.RememberOutput &&
+            (current.Output.CopyToClipboard != selection.CopyToClipboard || current.Output.SaveToFile != selection.SaveToFile))
         {
             current.Output.CopyToClipboard = selection.CopyToClipboard;
             current.Output.SaveToFile = selection.SaveToFile;

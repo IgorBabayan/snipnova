@@ -41,7 +41,7 @@
 
           <Rectangle Classes="separator"/>
 
-          <Button Classes="tool" Classes.on="{Binding CopyToClipboard}" ToolTip.Tip="Copy to clipboard (C)" Click="OnToggleCopy">
+          <Button Classes="tool" Classes.on="{Binding CopyToClipboard}" ToolTip.Tip="Copy to clipboard (C) · copy now (Ctrl+C)" Click="OnToggleCopy">
             <Path Classes="icon" Data="{StaticResource IconClipboard}"/>
           </Button>
           <Button Classes="tool" Classes.on="{Binding SaveToFile}" ToolTip.Tip="Save to file (S)" Click="OnToggleSave">
