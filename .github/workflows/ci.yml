@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [development, release]
+    branches: [development]
   pull_request:
+  # The release workflow runs these tests on every push to release, before it packages anything.
+  workflow_call:
 
 permissions:
   contents: read
@@ -36,3 +38,6 @@ jobs:
         run: dotnet build Snipnova.sln --configuration Release --no-restore
       - name: Test
         run: dotnet test --solution Snipnova.sln --configuration Release --no-build
+      - name: Test the release packaging
+        if: runner.os == 'Linux'
+        run: bash packaging/tests/packaging-tests.sh
