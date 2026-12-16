@@ -1,0 +1,69 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Snipnova.Application.ViewModels"
+        xmlns:c="using:Snipnova.Desktop.Controls"
+        xmlns:cap="using:Snipnova.Core.Capture"
+        x:Class="Snipnova.Desktop.Views.OverlayWindow"
+        x:DataType="vm:CaptureOverlayViewModel"
+        Title="Snipnova capture"
+        WindowDecorations="None"
+        ShowInTaskbar="False"
+        Topmost="True"
+        CanResize="False"
+        Background="Black"
+        WindowStartupLocation="Manual">
+  <Panel>
+    <c:SelectionSurface x:Name="Surface"/>
+
+    <StackPanel x:Name="ToolbarHost" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,28" Spacing="10" IsVisible="False">
+      <Border x:Name="Toolbar" Classes="floating" Padding="6" HorizontalAlignment="Center" Opacity="0" RenderTransform="translateY(-8px)">
+        <StackPanel Orientation="Horizontal" Spacing="2">
+          <Button Classes="tool" Classes.active="{Binding IsRectangle}" ToolTip.Tip="Rectangle (R)"
+                  Command="{Binding SelectModeCommand}" CommandParameter="{x:Static cap:CaptureMode.Rectangle}">
+            <Path Classes="icon" Data="{StaticResource IconRectangle}"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="{Binding ActiveWindowToolTip}" IsEnabled="{Binding CanCaptureActiveWindow}"
+                  Command="{Binding SelectModeCommand}" CommandParameter="{x:Static cap:CaptureMode.ActiveWindow}">
+            <Path Classes="icon" Data="{StaticResource IconActiveWindow}"/>
+          </Button>
+          <Button Classes="tool" Classes.active="{Binding IsApplication}" ToolTip.Tip="{Binding ApplicationToolTip}" IsEnabled="{Binding CanCaptureApplication}"
+                  Command="{Binding SelectModeCommand}" CommandParameter="{x:Static cap:CaptureMode.Application}">
+            <Path Classes="icon" Data="{StaticResource IconApplication}"/>
+          </Button>
+          <Button Classes="tool" Classes.active="{Binding IsFullscreen}" ToolTip.Tip="Fullscreen (F)"
+                  Command="{Binding SelectModeCommand}" CommandParameter="{x:Static cap:CaptureMode.Fullscreen}">
+            <Path Classes="icon" Data="{StaticResource IconFullscreen}"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Capture all displays" IsVisible="{Binding CanCaptureAllMonitors}"
+                  Command="{Binding CaptureAllMonitorsCommand}">
+            <Path Classes="icon" Data="{StaticResource IconAllScreens}"/>
+          </Button>
+
+          <Rectangle Classes="separator"/>
+
+          <Button Classes="tool" Classes.on="{Binding CopyToClipboard}" ToolTip.Tip="Copy to clipboard (C)" Click="OnToggleCopy">
+            <Path Classes="icon" Data="{StaticResource IconClipboard}"/>
+          </Button>
+          <Button Classes="tool" Classes.on="{Binding SaveToFile}" ToolTip.Tip="Save to file (S)" Click="OnToggleSave">
+            <Path Classes="icon" Data="{StaticResource IconSave}"/>
+          </Button>
+
+          <Rectangle Classes="separator"/>
+
+          <Button Classes="tool" ToolTip.Tip="Settings" Command="{Binding OpenSettingsCommand}">
+            <Path Classes="icon" Data="{StaticResource IconSettings}"/>
+          </Button>
+          <Button Classes="tool" ToolTip.Tip="Cancel (Esc)" Command="{Binding CancelCommand}">
+            <Path Classes="icon" Data="{StaticResource IconClose}"/>
+          </Button>
+          <Button Classes="tool active" ToolTip.Tip="Capture selection (Enter)" IsVisible="{Binding HasSelection}" Command="{Binding ConfirmCommand}" Margin="4,0,0,0">
+            <Path Classes="icon" Data="{StaticResource IconCheck}"/>
+          </Button>
+        </StackPanel>
+      </Border>
+      <Border Classes="floating" CornerRadius="8" Padding="10,5" HorizontalAlignment="Center" BoxShadow="none" IsHitTestVisible="False">
+        <TextBlock Text="{Binding Hint}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"/>
+      </Border>
+    </StackPanel>
+  </Panel>
+</Window>

@@ -1,0 +1,218 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Snipnova.Application.ViewModels"
+        xmlns:c="using:Snipnova.Desktop.Controls"
+        xmlns:conv="using:Snipnova.Desktop.Converters"
+        x:Class="Snipnova.Desktop.Views.SettingsWindow"
+        x:DataType="vm:SettingsViewModel"
+        Title="Snipnova"
+        Width="860" Height="620" MinWidth="700" MinHeight="480"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBrush}">
+  <Window.Resources>
+    <DataTemplate x:Key="EnumTemplate" x:DataType="x:Object">
+      <TextBlock Text="{Binding Converter={x:Static conv:AppConverters.EnumLabel}}"/>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid ColumnDefinitions="210,*">
+    <!-- Sidebar -->
+    <Border Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="18,20,18,14">
+          <Image x:Name="Logo" Width="26" Height="26"/>
+          <TextBlock Text="Snipnova" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Classes="muted" Margin="18,12" Text="{Binding Version, StringFormat='Version {0}'}"/>
+        <ListBox Classes="nav" ItemsSource="{Binding Sections}" SelectedIndex="{Binding SelectedSection}" AutomationProperties.Name="Settings sections"/>
+      </DockPanel>
+    </Border>
+
+    <ScrollViewer Grid.Column="1" Padding="28,24,28,12">
+      <!-- The content column grows with the window up to a comfortable reading width and stays left aligned. -->
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" MaxWidth="640"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+      <Panel>
+
+        <!-- General -->
+        <StackPanel IsVisible="{Binding SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=0}">
+          <TextBlock Classes="title" Text="General"/>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Launch Snipnova on system startup" IsEnabled="{Binding CanAutoStart}">
+              <ToggleSwitch IsChecked="{Binding LaunchOnStartup}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Start minimized" Description="Start in the background without opening this window.">
+              <ToggleSwitch IsChecked="{Binding StartMinimized}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Show system tray icon">
+              <ToggleSwitch IsChecked="{Binding ShowTrayIcon}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Show capture notifications" Description="A short confirmation after each screenshot.">
+              <ToggleSwitch IsChecked="{Binding ShowNotifications}"/>
+            </c:SettingRow>
+          </StackPanel></Border>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Default capture mode">
+              <ComboBox ItemsSource="{Binding CaptureModes}" SelectedItem="{Binding DefaultMode}" ItemTemplate="{StaticResource EnumTemplate}" MinWidth="170"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Remember last capture mode" Description="Open the toolbar with the mode you used last.">
+              <ToggleSwitch IsChecked="{Binding RememberLastMode}"/>
+            </c:SettingRow>
+          </StackPanel></Border>
+          <TextBlock Classes="muted" Text="{Binding PlatformName, StringFormat='Running on {0}.'}"/>
+          <TextBlock Classes="muted" Text="{Binding CaptureGuidance}" IsVisible="{Binding HasCaptureGuidance}" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <!-- Shortcuts -->
+        <StackPanel IsVisible="{Binding SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=1}">
+          <TextBlock Classes="title" Text="Shortcuts"/>
+          <Border Classes="card">
+            <ItemsControl ItemsSource="{Binding Shortcuts}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ShortcutItemViewModel">
+                  <Border BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,-1" Padding="{StaticResource SpaceCard}">
+                    <StackPanel Spacing="6">
+                      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                        <c:HotkeyBox Grid.Column="1" Gesture="{Binding Gesture}" AutomationProperties.Name="{Binding Label}"/>
+                        <Button Grid.Column="2" Classes="tool" Width="32" Height="32" Focusable="True" ToolTip.Tip="Clear shortcut" Command="{Binding ClearCommand}">
+                          <Path Classes="icon" Data="{StaticResource IconClose}"/>
+                        </Button>
+                      </Grid>
+                      <TextBlock Classes="warning" Text="{Binding Message}" IsVisible="{Binding HasProblem}"/>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+          <TextBlock Classes="muted" Text="Click a shortcut, then press the new key combination. Esc cancels, Backspace clears."/>
+          <TextBlock Classes="muted" Text="{Binding HotkeyGuidance}" Margin="0,8,0,0"/>
+        </StackPanel>
+
+        <!-- Output -->
+        <StackPanel IsVisible="{Binding SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=2}">
+          <TextBlock Classes="title" Text="Output"/>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Copy screenshots to clipboard">
+              <ToggleSwitch IsChecked="{Binding CopyToClipboard}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Automatically save screenshots">
+              <ToggleSwitch IsChecked="{Binding SaveToFile}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Ask where to save" Description="Show a Save As dialog instead of saving to the screenshot folder.">
+              <ToggleSwitch IsChecked="{Binding AskWhereToSave}"/>
+            </c:SettingRow>
+          </StackPanel></Border>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Screenshot folder" Description="{Binding Directory}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Content="Change…" Command="{Binding BrowseDirectoryCommand}"/>
+                <Button Content="Open" Command="{Binding OpenScreenshotFolderCommand}"/>
+                <Button Content="Reset" Command="{Binding ResetDirectoryCommand}"/>
+              </StackPanel>
+            </c:SettingRow>
+            <c:SettingRow Header="File name pattern" Description="{Binding FilenamePreview, StringFormat='Example: {0}'}">
+              <TextBox Text="{Binding FilenamePattern}" Width="260"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Image format">
+              <ComboBox ItemsSource="{Binding ImageFormats}" SelectedItem="{Binding Format}" ItemTemplate="{StaticResource EnumTemplate}" MinWidth="120"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Image quality" Description="Applies to JPEG and WebP." IsEnabled="{Binding IsLossyFormat}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Slider Minimum="1" Maximum="100" Value="{Binding Quality}" Width="180" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <TextBlock Text="{Binding Quality}" Width="28" VerticalAlignment="Center" TextAlignment="Right"/>
+              </StackPanel>
+            </c:SettingRow>
+          </StackPanel></Border>
+        </StackPanel>
+
+        <!-- Capture -->
+        <StackPanel IsVisible="{Binding SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=3}">
+          <TextBlock Classes="title" Text="Capture"/>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Include mouse cursor" IsEnabled="{Binding CanIncludeCursor}">
+              <ToggleSwitch IsChecked="{Binding IncludeCursor}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Screenshot delay" Description="Wait before the screen is captured.">
+              <ComboBox ItemsSource="{Binding Delays}" SelectedItem="{Binding DelaySeconds}" MinWidth="130">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="x:Int32"><TextBlock Text="{Binding Converter={x:Static conv:AppConverters.Seconds}}"/></DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </c:SettingRow>
+          </StackPanel></Border>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Show selection dimensions">
+              <ToggleSwitch IsChecked="{Binding ShowDimensions}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Show crosshair">
+              <ToggleSwitch IsChecked="{Binding ShowCrosshair}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Enable pixel magnifier">
+              <ToggleSwitch IsChecked="{Binding EnableMagnifier}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Selection overlay opacity" Description="How strongly the area outside the selection is darkened.">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Slider Minimum="0.1" Maximum="0.9" Value="{Binding OverlayOpacity}" Width="180"/>
+                <TextBlock Text="{Binding OverlayOpacity, Converter={x:Static conv:AppConverters.Percent}}" Width="36" VerticalAlignment="Center" TextAlignment="Right"/>
+              </StackPanel>
+            </c:SettingRow>
+          </StackPanel></Border>
+        </StackPanel>
+
+        <!-- Appearance -->
+        <StackPanel IsVisible="{Binding SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=4}">
+          <TextBlock Classes="title" Text="Appearance"/>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Theme">
+              <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" ItemTemplate="{StaticResource EnumTemplate}" MinWidth="130"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Accent color">
+              <ItemsControl ItemsSource="{Binding AccentColors}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Button Classes="swatch" Background="{Binding Converter={x:Static conv:AppConverters.HexBrush}}" AutomationProperties.Name="{Binding}"
+                            Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).SetAccentCommand}" CommandParameter="{Binding}"/>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </c:SettingRow>
+            <c:SettingRow Header="Enable animations">
+              <ToggleSwitch IsChecked="{Binding EnableAnimations}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Toolbar position">
+              <ComboBox ItemsSource="{Binding ToolbarPositions}" SelectedItem="{Binding ToolbarPosition}" ItemTemplate="{StaticResource EnumTemplate}" MinWidth="130"/>
+            </c:SettingRow>
+          </StackPanel></Border>
+        </StackPanel>
+
+        <!-- About -->
+        <StackPanel IsVisible="{Binding SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=5}">
+          <TextBlock Classes="title" Text="About"/>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Snipnova" Description="Capture. Annotate. Share.">
+              <TextBlock Text="{Binding Version}" Foreground="{DynamicResource TextMutedBrush}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="GitHub repository" Description="{x:Static vm:SettingsViewModel.RepositoryUrl}">
+              <Button Content="Open" Command="{Binding OpenRepositoryCommand}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Report an issue">
+              <Button Content="Report" Command="{Binding ReportIssueCommand}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="License" Description="{Binding License}"/>
+            <c:SettingRow Header="Settings file" Description="{Binding SettingsFilePath}"/>
+          </StackPanel></Border>
+          <TextBlock Classes="muted" Text="Screenshots are processed on this device only. Snipnova collects no telemetry and needs no internet connection."/>
+        </StackPanel>
+      </Panel>
+      </Grid>
+    </ScrollViewer>
+  </Grid>
+</Window>

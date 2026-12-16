@@ -1,0 +1,161 @@
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using Snipnova.Application.Abstractions;
+using Snipnova.Core.Input;
+using Snipnova.Platform.Windows.Interop;
+using static Snipnova.Platform.Windows.Interop.NativeMethods;
+
+namespace Snipnova.Platform.Windows;
+
+/// <summary>
+/// Global shortcuts through RegisterHotKey. A dedicated thread owns the registrations and sleeps in GetMessage,
+/// so nothing runs until a shortcut is actually pressed. No keyboard hook and no administrator rights are involved.
+/// </summary>
+public sealed class WindowsHotkeyService : IGlobalHotkeyService
+{
+    private readonly ConcurrentQueue<Action> _work = new();
+    private readonly Dictionary<int, string> _ids = [];
+    private readonly ManualResetEventSlim _ready = new();
+    private readonly Thread _thread;
+    private uint _threadId;
+    private int _nextId = 1;
+    private bool _disposed;
+
+    public WindowsHotkeyService()
+    {
+        _thread = new Thread(MessageLoop) { IsBackground = true, Name = "Snipnova hotkeys" };
+        _thread.Start();
+        _ready.Wait();
+    }
+
+    public event Action<string>? Pressed;
+
+    public HotkeyRegistrationStatus Register(string id, HotkeyGesture gesture)
+    {
+        if (gesture.IsEmpty || !TryGetVirtualKey(gesture.Key, out var vk)) return HotkeyRegistrationStatus.Invalid;
+
+        uint modifiers = MOD_NOREPEAT;
+        if (gesture.Modifiers.HasFlag(HotkeyModifiers.Alt)) modifiers |= 1;
+        if (gesture.Modifiers.HasFlag(HotkeyModifiers.Control)) modifiers |= 2;
+        if (gesture.Modifiers.HasFlag(HotkeyModifiers.Shift)) modifiers |= 4;
+        if (gesture.Modifiers.HasFlag(HotkeyModifiers.Meta)) modifiers |= 8;
+
+        return Invoke(() =>
+        {
+            var nativeId = _nextId++;
+            if (RegisterHotKey(0, nativeId, modifiers, vk))
+            {
+                _ids[nativeId] = id;
+                return HotkeyRegistrationStatus.Registered;
+            }
+
+            return Marshal.GetLastPInvokeError() == ERROR_HOTKEY_ALREADY_REGISTERED
+                ? HotkeyRegistrationStatus.Conflict
+                : HotkeyRegistrationStatus.Invalid;
+        });
+    }
+
+    public void UnregisterAll() => Invoke(() =>
+    {
+        foreach (var nativeId in _ids.Keys) UnregisterHotKey(0, nativeId);
+        _ids.Clear();
+        return HotkeyRegistrationStatus.Registered;
+    });
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        UnregisterAll();
+        _disposed = true;
+        PostThreadMessage(_threadId, WM_QUIT, 0, 0);
+        _thread.Join(1000);
+        _ready.Dispose();
+    }
+
+    /// <summary>
+    /// True when Windows itself opens Snipping Tool on Print Screen. RegisterHotKey still succeeds in that case,
+    /// but both tools would react to the key, so the user has to turn the Windows option off.
+    /// </summary>
+    public static bool IsPrintScreenBoundToSnippingTool()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Keyboard");
+            return key?.GetValue("PrintScreenKeyForSnippingEnabled") switch
+            {
+                int value => value != 0,
+                // Windows 11 23H2 and later enable the option by default without writing the value.
+                _ => Environment.OSVersion.Version.Build >= 22631,
+            };
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool TryGetVirtualKey(string key, out uint vk)
+    {
+        vk = key switch
+        {
+            { Length: 1 } when char.IsAsciiLetterUpper(key[0]) || char.IsAsciiDigit(key[0]) => key[0],
+            "PrintScreen" => 0x2C,
+            "Space" => 0x20,
+            "Tab" => 0x09,
+            "Enter" => 0x0D,
+            "Insert" => 0x2D,
+            "Delete" => 0x2E,
+            "Home" => 0x24,
+            "End" => 0x23,
+            "PageUp" => 0x21,
+            "PageDown" => 0x22,
+            "Left" => 0x25,
+            "Up" => 0x26,
+            "Right" => 0x27,
+            "Down" => 0x28,
+            "Pause" => 0x13,
+            "ScrollLock" => 0x91,
+            _ when key.Length is 2 or 3 && key[0] == 'F' && int.TryParse(key.AsSpan(1), out var n) && n is >= 1 and <= 24 => (uint)(0x70 + n - 1),
+            _ => 0,
+        };
+        return vk != 0;
+    }
+
+    private HotkeyRegistrationStatus Invoke(Func<HotkeyRegistrationStatus> action)
+    {
+        if (_disposed) return HotkeyRegistrationStatus.Unsupported;
+        if (GetCurrentThreadId() == _threadId) return action();
+
+        var result = HotkeyRegistrationStatus.Unsupported;
+        using var done = new ManualResetEventSlim();
+        _work.Enqueue(() =>
+        {
+            try { result = action(); }
+            finally { done.Set(); }
+        });
+        if (!PostThreadMessage(_threadId, WM_APP, 0, 0)) return HotkeyRegistrationStatus.Unsupported;
+        done.Wait(2000);
+        return result;
+    }
+
+    private void MessageLoop()
+    {
+        _threadId = GetCurrentThreadId();
+        // Touching the queue creates it, so PostThreadMessage cannot race with thread start-up.
+        PeekMessage(out _, 0, 0, 0, 0);
+        _ready.Set();
+
+        while (GetMessage(out var msg, 0, 0, 0) > 0)
+        {
+            if (msg.message == WM_HOTKEY)
+            {
+                if (_ids.TryGetValue((int)msg.wParam, out var id)) Pressed?.Invoke(id);
+            }
+            else if (msg.message == WM_APP)
+            {
+                while (_work.TryDequeue(out var work)) work();
+            }
+        }
+    }
+}

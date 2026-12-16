@@ -1,0 +1,126 @@
+using Snipnova.Application.ViewModels;
+using Snipnova.Core.Capture;
+using Snipnova.Core.Geometry;
+using Snipnova.Core.Imaging;
+using Snipnova.Core.Input;
+using Snipnova.Core.Platform;
+using Snipnova.Core.Settings;
+
+namespace Snipnova.Application.Abstractions;
+
+public interface IScreenCaptureService
+{
+    /// <summary>Takes one snapshot of the desktop area <paramref name="virtualBounds"/> at native resolution.</summary>
+    Task<CapturedFrame> CaptureDesktopAsync(ScreenRect virtualBounds, bool includeCursor, CancellationToken cancellationToken);
+}
+
+public interface IWindowCaptureService
+{
+    /// <summary>Captures a single window even when it is covered by others. Returns null when the platform cannot do that.</summary>
+    Task<PixelBuffer?> CaptureWindowAsync(WindowInfo window, CancellationToken cancellationToken);
+}
+
+public interface IWindowEnumerationService
+{
+    /// <summary>Visible top-level windows of other applications, ordered top to bottom.</summary>
+    IReadOnlyList<WindowInfo> GetVisibleWindows();
+    WindowInfo? GetForegroundWindow();
+    void Activate(nint handle);
+    /// <summary>Returns the window icon as a small premultiplied BGRA image, or null.</summary>
+    PixelBuffer? GetWindowIcon(nint handle);
+    ScreenPoint? GetCursorPosition();
+}
+
+public enum HotkeyRegistrationStatus
+{
+    Registered,
+    Conflict,
+    Unsupported,
+    Invalid,
+}
+
+public interface IGlobalHotkeyService : IDisposable
+{
+    /// <summary>Raised on a background thread with the id passed to <see cref="Register"/>.</summary>
+    event Action<string>? Pressed;
+    HotkeyRegistrationStatus Register(string id, HotkeyGesture gesture);
+    void UnregisterAll();
+}
+
+public interface IClipboardService
+{
+    Task SetImageAsync(PixelBuffer image, CancellationToken cancellationToken);
+}
+
+public interface IImageEncoderService
+{
+    void Encode(PixelBuffer image, ImageFormat format, int quality, Stream destination);
+}
+
+public interface IScreenshotStorageService
+{
+    string ResolveDirectory(OutputSettings settings);
+    /// <summary>Saves into the configured directory using the file name pattern and returns the path written.</summary>
+    Task<string> SaveAsync(PixelBuffer image, OutputSettings settings, DateTime timestamp, CancellationToken cancellationToken);
+    /// <summary>Saves to an explicit path chosen by the user; the format follows the file extension.</summary>
+    Task<string> SaveAsAsync(PixelBuffer image, string path, OutputSettings settings, CancellationToken cancellationToken);
+}
+
+public interface IMonitorService
+{
+    IReadOnlyList<MonitorInfo> GetMonitors();
+}
+
+public interface ICaptureOverlayService
+{
+    /// <summary>Shows the overlay for the session and completes with the user's selection, or null when cancelled.</summary>
+    Task<CaptureSelection?> ShowAsync(CaptureOverlayViewModel session, CancellationToken cancellationToken);
+}
+
+public interface IPlatformCapabilitiesService
+{
+    PlatformCapabilities Current { get; }
+}
+
+public interface ISettingsService
+{
+    AppSettings Current { get; }
+    string FilePath { get; }
+    /// <summary>Raised after settings were modified and persisted.</summary>
+    event Action<AppSettings>? Changed;
+    void Load();
+    Task SaveAsync();
+}
+
+public interface INotificationService
+{
+    void Show(string message, string? detail = null, bool isError = false);
+}
+
+public interface ISystemTrayService
+{
+    void SetVisible(bool visible);
+}
+
+public interface IAutoStartService
+{
+    bool IsEnabled();
+    void SetEnabled(bool enabled);
+}
+
+public interface IDialogService
+{
+    Task<string?> PickSaveFileAsync(string suggestedFileName, ImageFormat format, string? startDirectory);
+    Task<string?> PickFolderAsync(string? startDirectory);
+}
+
+public interface IShellService
+{
+    void OpenFolder(string path);
+    void OpenUrl(string url);
+}
+
+public interface ISettingsWindowService
+{
+    void Show();
+}

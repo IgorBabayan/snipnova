@@ -1,0 +1,80 @@
+using Snipnova.Application.Abstractions;
+using Snipnova.Core.Imaging;
+using Snipnova.Core.Settings;
+using Snipnova.Core.Storage;
+
+namespace Snipnova.Application.Capture;
+
+public sealed record CaptureOutputResult(bool Copied, string? SavedPath, IReadOnlyList<string> Errors)
+{
+    public bool Succeeded => Copied || SavedPath is not null;
+
+    public string Message => (Copied, SavedPath) switch
+    {
+        (true, not null) => "Screenshot copied and saved",
+        (true, null) => "Screenshot copied to clipboard",
+        (false, not null) => "Screenshot saved",
+        _ => Errors.Count > 0 ? "Screenshot failed" : "Screenshot discarded",
+    };
+
+    public string? Detail => Errors.Count > 0 ? string.Join(" ", Errors) : SavedPath is null ? null : Path.GetFileName(SavedPath);
+}
+
+/// <summary>Delivers a finished screenshot to the clipboard and/or disk. Both targets work independently of each other.</summary>
+public sealed class CaptureOutputPipeline(
+    IClipboardService clipboard,
+    IScreenshotStorageService storage,
+    IDialogService dialogs,
+    TimeProvider time)
+{
+    public async Task<CaptureOutputResult> ProcessAsync(
+        PixelBuffer image, bool copy, bool save, OutputSettings settings, CancellationToken cancellationToken)
+    {
+        if (!copy && !save) copy = true;
+
+        var errors = new List<string>(2);
+        var timestamp = time.GetLocalNow().DateTime;
+
+        // Start saving first so encoding runs on the thread pool while the clipboard is being filled.
+        Task<string?>? saveTask = save ? SaveAsync(image, settings, timestamp, cancellationToken) : null;
+
+        var copied = false;
+        if (copy)
+        {
+            try
+            {
+                await clipboard.SetImageAsync(image, cancellationToken).ConfigureAwait(false);
+                copied = true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                errors.Add($"Could not copy to the clipboard: {ex.Message}");
+            }
+        }
+
+        string? savedPath = null;
+        if (saveTask is not null)
+        {
+            try
+            {
+                savedPath = await saveTask.ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                errors.Add($"Could not save the screenshot: {ex.Message}");
+            }
+        }
+
+        return new CaptureOutputResult(copied, savedPath, errors);
+    }
+
+    private async Task<string?> SaveAsync(PixelBuffer image, OutputSettings settings, DateTime timestamp, CancellationToken cancellationToken)
+    {
+        if (!settings.AskWhereToSave)
+            return await storage.SaveAsync(image, settings, timestamp, cancellationToken).ConfigureAwait(false);
+
+        var suggested = FilenamePattern.FormatWithExtension(settings.FilenamePattern, timestamp, settings.Format);
+        var path = await dialogs.PickSaveFileAsync(suggested, settings.Format, storage.ResolveDirectory(settings)).ConfigureAwait(false);
+        return path is null ? null : await storage.SaveAsAsync(image, path, settings, cancellationToken).ConfigureAwait(false);
+    }
+}

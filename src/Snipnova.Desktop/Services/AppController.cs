@@ -1,0 +1,251 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Microsoft.Extensions.DependencyInjection;
+using Snipnova.Application.Abstractions;
+using Snipnova.Application.Capture;
+using Snipnova.Application.Hotkeys;
+using Snipnova.Application.ViewModels;
+using Snipnova.Core.Settings;
+using Snipnova.Desktop.Controls;
+using Snipnova.Desktop.Views;
+using Snipnova.Infrastructure.Ipc;
+
+namespace Snipnova.Desktop.Services;
+
+internal static partial class NativeHeap
+{
+    [System.Runtime.InteropServices.LibraryImport("libc")]
+    private static partial int malloc_trim(nuint pad);
+
+    /// <summary>glibc keeps freed native memory (pixel buffers, encoder scratch space) in its arenas; give it back.</summary>
+    public static void Trim()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        try { malloc_trim(0); }
+        catch (EntryPointNotFoundException) { /* musl and other C libraries have no malloc_trim */ }
+    }
+}
+
+public sealed class SettingsWindowService(IServiceProvider services, HostWindowProvider host) : ISettingsWindowService
+{
+    private SettingsWindow? _window;
+
+    public void Show()
+    {
+        if (_window is null)
+        {
+            _window = new SettingsWindow(ActivatorUtilities.CreateInstance<SettingsViewModel>(services));
+            host.ActiveWindow = _window;
+            // Closing the window only releases it; the application keeps running in the background.
+            _window.Closed += (_, _) =>
+            {
+                _window = null;
+                host.ActiveWindow = null;
+            };
+            _window.Show();
+        }
+
+        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.Activate();
+    }
+}
+
+public sealed class SystemTrayService : ISystemTrayService, IDisposable
+{
+    private readonly TrayIcon _icon;
+
+    public SystemTrayService(AppController controller, ISettingsWindowService settingsWindow, IPlatformCapabilitiesService capabilities)
+    {
+        var caps = capabilities.Current;
+        var menu = new NativeMenu();
+        void Add(string header, Action action, bool enabled = true)
+        {
+            var item = new NativeMenuItem(header) { IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+
+        Add("Capture rectangle", () => controller.Capture(CaptureTrigger.Rectangle));
+        Add("Capture active window", () => controller.Capture(CaptureTrigger.ActiveWindow), caps.Supports(Core.Capture.CaptureMode.ActiveWindow));
+        Add("Capture application", () => controller.Capture(CaptureTrigger.Application), caps.Supports(Core.Capture.CaptureMode.Application));
+        Add("Capture fullscreen", () => controller.Capture(CaptureTrigger.Fullscreen));
+        menu.Items.Add(new NativeMenuItemSeparator());
+        Add("Open screenshot folder", controller.OpenScreenshotFolder);
+        Add("Settings", settingsWindow.Show);
+        Add("About", controller.ShowAbout);
+        menu.Items.Add(new NativeMenuItemSeparator());
+        Add("Exit", controller.Exit);
+
+        _icon = new TrayIcon { Icon = AppIcon.WindowIcon, ToolTipText = "Snipnova", Menu = menu };
+        _icon.Clicked += (_, _) => controller.Capture(CaptureTrigger.Toolbar);
+    }
+
+    public void SetVisible(bool visible) => _icon.IsVisible = visible;
+
+    public void Dispose() => _icon.Dispose();
+}
+
+/// <summary>Connects triggers (shortcuts, tray, command line) to the capture coordinator and applies appearance settings.</summary>
+public sealed class AppController(
+    IServiceProvider services,
+    CaptureCoordinator coordinator,
+    HotkeyManager hotkeys,
+    ISettingsService settings,
+    IScreenshotStorageService storage,
+    IShellService shell,
+    INotificationService notifications,
+    SingleInstanceService instance)
+{
+    private ISystemTrayService? _tray;
+    private string? _appliedAppearance;
+
+    public void Start(string[] args)
+    {
+        ApplyAppearance(settings.Current);
+        settings.Changed += s => Dispatcher.UIThread.Post(() =>
+        {
+            ApplyAppearance(s);
+            _tray?.SetVisible(s.General.ShowTrayIcon);
+        });
+
+        _tray = services.GetRequiredService<ISystemTrayService>();
+        _tray.SetVisible(settings.Current.General.ShowTrayIcon);
+
+        hotkeys.Triggered += trigger => Dispatcher.UIThread.Post(() => Capture(trigger));
+        hotkeys.Apply();
+        // While the user records a new shortcut the existing ones must not fire.
+        HotkeyBox.RecordingChanged += recording =>
+        {
+            if (recording) services.GetRequiredService<IGlobalHotkeyService>().UnregisterAll();
+            else hotkeys.Apply();
+        };
+
+        coordinator.SettingsRequested += () => Dispatcher.UIThread.Post(ShowSettings);
+        instance.ArgumentsReceived += received => Dispatcher.UIThread.Post(() => HandleArguments(received, firstLaunch: false));
+        instance.StartListening();
+
+        HandleArguments(args, firstLaunch: true);
+    }
+
+    public void Capture(CaptureTrigger trigger) => _ = CaptureAndTrimAsync(trigger);
+
+    private async Task CaptureAndTrimAsync(CaptureTrigger trigger)
+    {
+        if (coordinator.IsBusy) return;
+        await coordinator.CaptureAsync(trigger);
+
+        // A capture briefly needs tens of megabytes (frame, overlay textures, encoder buffers). Snipnova then idles
+        // for hours, so the memory is handed back to the OS right away instead of waiting for a GC that an idle
+        // process would never trigger. Done off the UI thread, after the toast has been shown.
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        if (coordinator.IsBusy) return;
+        _ = Task.Run(() =>
+        {
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            NativeHeap.Trim();
+        });
+    }
+
+    public void ShowSettings() => services.GetRequiredService<ISettingsWindowService>().Show();
+
+    public void ShowAbout()
+    {
+        ShowSettings();
+        // The About page is the last section of the settings window.
+        if (services.GetRequiredService<HostWindowProvider>().ActiveWindow?.DataContext is SettingsViewModel vm)
+            vm.SelectedSection = vm.Sections.Length - 1;
+    }
+
+    public void OpenScreenshotFolder()
+    {
+        var path = storage.ResolveDirectory(settings.Current.Output);
+        try
+        {
+            Directory.CreateDirectory(path);
+            shell.OpenFolder(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            notifications.Show("Could not open the screenshot folder", ex.Message, isError: true);
+        }
+    }
+
+    public void Exit()
+    {
+        if (Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime lifetime) lifetime.Shutdown();
+    }
+
+    /// <summary>
+    /// Command line: <c>--capture [rectangle|window|application|fullscreen]</c>, <c>--settings</c>, <c>--quit</c>,
+    /// <c>--background</c>. A second launch forwards its arguments to the running instance.
+    /// </summary>
+    public void HandleArguments(string[] args, bool firstLaunch)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i].ToLowerInvariant())
+            {
+                case "--quit":
+                    Exit();
+                    return;
+                case "--settings":
+                    ShowSettings();
+                    return;
+                case "--capture":
+                    var mode = i + 1 < args.Length ? args[i + 1].ToLowerInvariant() : "";
+                    Capture(mode switch
+                    {
+                        "rectangle" or "region" or "area" => CaptureTrigger.Rectangle,
+                        "window" or "active" or "activewindow" or "active-window" => CaptureTrigger.ActiveWindow,
+                        "application" or "app" => CaptureTrigger.Application,
+                        "fullscreen" or "screen" => CaptureTrigger.Fullscreen,
+                        _ => CaptureTrigger.Toolbar,
+                    });
+                    return;
+                case "--background":
+                    return;
+            }
+        }
+
+        // Plain start: a second launch brings up the settings; the first one only when not starting minimized.
+        if (!firstLaunch || !settings.Current.General.StartMinimized) ShowSettings();
+    }
+
+    private void ApplyAppearance(AppSettings current)
+    {
+        var appearance = current.Appearance;
+        var signature = $"{appearance.Theme}|{appearance.AccentColor}";
+        if (signature == _appliedAppearance || Avalonia.Application.Current is not { } app) return;
+        _appliedAppearance = signature;
+
+        app.RequestedThemeVariant = appearance.Theme switch
+        {
+            ThemePreference.Dark => ThemeVariant.Dark,
+            ThemePreference.Light => ThemeVariant.Light,
+            _ => ThemeVariant.Default,
+        };
+
+        var accent = Color.TryParse(appearance.AccentColor, out var parsed) ? parsed : Color.Parse(AppearanceSettings.DefaultAccent);
+        app.Resources["AccentBrush"] = new SolidColorBrush(accent);
+        app.Resources["AccentSoftBrush"] = new SolidColorBrush(accent, 0.22);
+        // Keep the stock controls (toggle switches, sliders, focus rings) on the same accent.
+        app.Resources["SystemAccentColor"] = accent;
+        app.Resources["SystemAccentColorDark1"] = Shade(accent, 0.88);
+        app.Resources["SystemAccentColorDark2"] = Shade(accent, 0.76);
+        app.Resources["SystemAccentColorDark3"] = Shade(accent, 0.64);
+        app.Resources["SystemAccentColorLight1"] = Tint(accent, 0.15);
+        app.Resources["SystemAccentColorLight2"] = Tint(accent, 0.3);
+        app.Resources["SystemAccentColorLight3"] = Tint(accent, 0.45);
+    }
+
+    private static Color Shade(Color c, double f) => Color.FromRgb((byte)(c.R * f), (byte)(c.G * f), (byte)(c.B * f));
+
+    private static Color Tint(Color c, double f) =>
+        Color.FromRgb((byte)(c.R + (255 - c.R) * f), (byte)(c.G + (255 - c.G) * f), (byte)(c.B + (255 - c.B) * f));
+}
