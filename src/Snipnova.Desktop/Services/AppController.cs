@@ -82,7 +82,10 @@ public sealed class SystemTrayService : ISystemTrayService, IDisposable
         Add("Exit", controller.Exit);
 
         _icon = new TrayIcon { Icon = AppIcon.WindowIcon, ToolTipText = "Snipnova", Menu = menu };
-        _icon.Clicked += (_, _) => controller.Capture(CaptureTrigger.Toolbar);
+        // Opening the settings window, not capturing: a capture screenshots the whole desktop and builds an
+        // overlay per monitor, which is far too much work to hang off a click on the tray icon. Every capture
+        // mode is one item away in the menu below.
+        _icon.Clicked += (_, _) => settingsWindow.Show();
 
         // A TrayIcon is only given a platform implementation once it belongs to the application's icon
         // collection. One that is merely constructed and held never reaches the system tray on any platform.
@@ -164,9 +167,9 @@ public sealed class AppController(
         if (coordinator.IsBusy) return;
         _ = Task.Run(() =>
         {
-            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-            GC.WaitForPendingFinalizers();
+            // Non-blocking: the screenshot itself lives in unmanaged memory and is already released, so there
+            // is nothing here worth freezing the application for.
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
             NativeHeap.Trim();
         });
     }

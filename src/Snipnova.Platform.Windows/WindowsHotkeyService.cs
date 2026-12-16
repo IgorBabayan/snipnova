@@ -14,19 +14,22 @@ namespace Snipnova.Platform.Windows;
 /// </summary>
 public sealed class WindowsHotkeyService : IGlobalHotkeyService
 {
-    private readonly ConcurrentQueue<Action> _work = new();
+    private readonly ConcurrentQueue<WorkItem> _work = new();
     private readonly Dictionary<int, string> _ids = [];
     private readonly ManualResetEventSlim _ready = new();
     private readonly Thread _thread;
     private uint _threadId;
     private int _nextId = 1;
     private bool _disposed;
+    private volatile bool _loopRunning;
+    private volatile string _loopFailure = "";
 
     public WindowsHotkeyService()
     {
         _thread = new Thread(MessageLoop) { IsBackground = true, Name = "Snipnova hotkeys" };
         _thread.Start();
-        _ready.Wait();
+        // Bounded: a thread that never reports ready must not hold up application start.
+        _ready.Wait(5000);
     }
 
     public event Action<string>? Pressed;
@@ -129,17 +132,33 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
         if (_disposed) return new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut service has been shut down.");
         if (GetCurrentThreadId() == _threadId) return action();
 
-        var result = new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut thread did not answer.");
-        using var done = new ManualResetEventSlim();
-        _work.Enqueue(() =>
-        {
-            try { result = action(); }
-            finally { done.Set(); }
-        });
+        // Fail fast rather than making the caller, which is the UI thread, wait out a timeout per shortcut.
+        if (!_loopRunning)
+            return new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported,
+                _loopFailure.Length > 0 ? _loopFailure : "The shortcut thread is not running.");
+
+        var item = new WorkItem(action);
+        _work.Enqueue(item);
         if (!PostThreadMessage(_threadId, WM_APP, 0, 0))
             return new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut thread could not be reached.");
-        done.Wait(2000);
-        return result;
+
+        // The event is deliberately not disposed here: on a timeout the work item may still complete, and
+        // setting a disposed event would throw on the message loop thread and take the loop down with it.
+        return item.Done.Wait(1000)
+            ? item.Result
+            : new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut thread did not answer in time.");
+    }
+
+    private sealed class WorkItem(Func<HotkeyRegistration> action)
+    {
+        public readonly ManualResetEventSlim Done = new();
+        public HotkeyRegistration Result { get; private set; }
+
+        public void Run()
+        {
+            try { Result = action(); }
+            finally { Done.Set(); }
+        }
     }
 
     private void MessageLoop()
@@ -147,18 +166,34 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
         _threadId = GetCurrentThreadId();
         // Touching the queue creates it, so PostThreadMessage cannot race with thread start-up.
         PeekMessage(out _, 0, 0, 0, 0);
+        _loopRunning = true;
         _ready.Set();
 
-        while (GetMessage(out var msg, 0, 0, 0) > 0)
+        try
         {
-            if (msg.message == WM_HOTKEY)
+            while (GetMessage(out var msg, 0, 0, 0) > 0)
             {
-                if (_ids.TryGetValue((int)msg.wParam, out var id)) Pressed?.Invoke(id);
+                if (msg.message == WM_HOTKEY)
+                {
+                    if (_ids.TryGetValue((int)msg.wParam, out var id)) Pressed?.Invoke(id);
+                }
+                else if (msg.message == WM_APP)
+                {
+                    while (_work.TryDequeue(out var work)) work.Run();
+                }
             }
-            else if (msg.message == WM_APP)
-            {
-                while (_work.TryDequeue(out var work)) work();
-            }
+        }
+        catch (Exception ex)
+        {
+            // Without this the loop would die silently and every later call would wait out its timeout.
+            _loopFailure = $"The shortcut thread stopped: {ex.Message}";
+        }
+        finally
+        {
+            _loopRunning = false;
+            _ready.Set();
+            // Release anything still queued so no caller waits for a loop that is gone.
+            while (_work.TryDequeue(out var work)) work.Run();
         }
     }
 }
