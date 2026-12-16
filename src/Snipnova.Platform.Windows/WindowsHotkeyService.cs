@@ -10,10 +10,24 @@ namespace Snipnova.Platform.Windows;
 
 /// <summary>
 /// Global shortcuts through RegisterHotKey. A dedicated thread owns the registrations and sleeps in GetMessage,
-/// so nothing runs until a shortcut is actually pressed. No keyboard hook and no administrator rights are involved.
+/// so nothing runs until a shortcut is actually pressed. No administrator rights are involved.
+/// <para>
+/// Print Screen is the exception. Windows gives that key special treatment (its own clipboard capture, the
+/// Snipping Tool option, vendor utilities), and a RegisterHotKey registration for it can succeed and still never
+/// be delivered. Shortcuts on Print Screen therefore use a low-level keyboard hook, which sees the key before
+/// any of that. The hook exists only while such a shortcut is configured, and its callback does nothing but
+/// compare a key code.
+/// </para>
 /// </summary>
-public sealed class WindowsHotkeyService : IGlobalHotkeyService
+public sealed unsafe class WindowsHotkeyService : IGlobalHotkeyService
 {
+    // The hook callback is a static function pointer, so it finds the service through this.
+    private static WindowsHotkeyService? _hookOwner;
+
+    private readonly List<(uint Modifiers, string Id)> _printScreenBindings = [];
+    private nint _hook;
+    private bool _printScreenDown;
+
     private readonly ConcurrentQueue<WorkItem> _work = new();
     private readonly Dictionary<int, string> _ids = [];
     private readonly ManualResetEventSlim _ready = new();
@@ -45,6 +59,25 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
         if (gesture.Modifiers.HasFlag(HotkeyModifiers.Shift)) modifiers |= 4;
         if (gesture.Modifiers.HasFlag(HotkeyModifiers.Meta)) modifiers |= 8;
 
+        if (vk == VK_SNAPSHOT)
+        {
+            var wanted = modifiers & ~MOD_NOREPEAT;
+            return Invoke(() =>
+            {
+                if (_hook == 0)
+                {
+                    _hookOwner = this;
+                    _hook = SetWindowsHookEx(WH_KEYBOARD_LL, &OnLowLevelKey, GetModuleHandle(0), 0);
+                    if (_hook == 0)
+                        return new HotkeyRegistration(HotkeyRegistrationStatus.Invalid,
+                            $"The keyboard hook for Print Screen could not be installed (Windows error {Marshal.GetLastPInvokeError()}).");
+                }
+
+                _printScreenBindings.Add((wanted, id));
+                return HotkeyRegistration.Registered;
+            });
+        }
+
         return Invoke(() =>
         {
             var nativeId = _nextId++;
@@ -65,6 +98,14 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
     {
         foreach (var nativeId in _ids.Keys) UnregisterHotKey(0, nativeId);
         _ids.Clear();
+        _printScreenBindings.Clear();
+        _printScreenDown = false;
+        if (_hook != 0)
+        {
+            UnhookWindowsHookEx(_hook);
+            _hook = 0;
+        }
+
         return HotkeyRegistration.Registered;
     });
 
@@ -127,6 +168,48 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
             : new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut thread did not answer in time.");
     }
 
+    /// <summary>
+    /// Runs on the shortcut thread for every key event in the session, so it must stay trivial: anything that is
+    /// not Print Screen is passed on after one comparison.
+    /// </summary>
+    [UnmanagedCallersOnly]
+    private static nint OnLowLevelKey(int code, nuint wParam, nint lParam)
+    {
+        var owner = _hookOwner;
+        if (code < 0 || owner is null || ((KBDLLHOOKSTRUCT*)lParam)->vkCode != VK_SNAPSHOT)
+            return CallNextHookEx(0, code, wParam, lParam);
+
+        var message = (uint)wParam;
+        if (message is WM_KEYUP or WM_SYSKEYUP)
+        {
+            // Swallow the release only when the press was ours, so other tools never see half a key stroke.
+            var wasOurs = owner._printScreenDown;
+            owner._printScreenDown = false;
+            return wasOurs ? 1 : CallNextHookEx(0, code, wParam, lParam);
+        }
+
+        uint held = 0;
+        if (GetAsyncKeyState(0x12) < 0) held |= 1;                                 // Alt
+        if (GetAsyncKeyState(0x11) < 0) held |= 2;                                 // Ctrl
+        if (GetAsyncKeyState(0x10) < 0) held |= 4;                                 // Shift
+        if (GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0) held |= 8;   // Win
+
+        foreach (var (modifiers, id) in owner._printScreenBindings)
+        {
+            if (modifiers != held) continue;
+            // Auto-repeat while the key is held must not start a second capture.
+            if (!owner._printScreenDown)
+            {
+                owner._printScreenDown = true;
+                owner.Pressed?.Invoke(id);
+            }
+
+            return 1;
+        }
+
+        return CallNextHookEx(0, code, wParam, lParam);
+    }
+
     private sealed class WorkItem(Func<HotkeyRegistration> action)
     {
         public readonly ManualResetEventSlim Done = new();
@@ -169,6 +252,12 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
         finally
         {
             _loopRunning = false;
+            if (_hook != 0)
+            {
+                UnhookWindowsHookEx(_hook);
+                _hook = 0;
+            }
+
             _ready.Set();
             // Release anything still queued so no caller waits for a loop that is gone.
             while (_work.TryDequeue(out var work)) work.Run();

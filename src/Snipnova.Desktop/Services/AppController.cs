@@ -129,6 +129,11 @@ public sealed class AppController(
 
         hotkeys.Triggered += trigger => Dispatcher.UIThread.Post(() => Capture(trigger));
         hotkeys.Apply();
+        foreach (var binding in hotkeys.Bindings)
+            if (binding.State != HotkeyBindingState.Unassigned)
+                Console.WriteLine($"[shortcuts] {binding.Label}: {binding.Gesture} -> {binding.State} {binding.Message}".TrimEnd());
+        hotkeys.Triggered += trigger => Console.WriteLine($"[shortcuts] received {trigger}");
+
         // A shortcut the desktop already owns, or one the session cannot register at all, would otherwise
         // leave the user pressing a key that does nothing with no way to find out why.
         if (HotkeyManager.DescribeProblems(hotkeys.Bindings) is { } problem)
