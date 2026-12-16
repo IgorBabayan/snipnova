@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Snipnova.Application\Snipnova.Application.csproj" />
+    <ProjectReference Include="..\Snipnova.Infrastructure\Snipnova.Infrastructure.csproj" />
+    <PackageReference Include="Tmds.DBus.Protocol" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+</Project>

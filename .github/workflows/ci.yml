@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [development, release]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # This repository stores its objects as SHA-256. actions/checkout runs "git init", which
+  # creates a SHA-1 repository, and then fetches the commit by its object id. A SHA-1
+  # repository cannot parse a 64-character id, so the fetch fails with "couldn't find remote
+  # ref", and fetching by branch name instead fails with "mismatched algorithms". This makes
+  # every repository the job creates SHA-256, so the id resolves and the algorithms match.
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore Snipnova.sln
+      - name: Build
+        run: dotnet build Snipnova.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test --solution Snipnova.sln --configuration Release --no-build
