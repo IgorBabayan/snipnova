@@ -14,7 +14,11 @@ internal static class Program
         using var instance = new SingleInstanceService();
         if (!instance.TryBecomePrimary())
         {
-            instance.TrySendToRunningInstance(args, timeoutMs: 3000);
+            // Printed because this process exits straight away: when Snipnova is started from a terminal or an
+            // IDE, an unexplained exit code 0 looks like a crash.
+            Console.WriteLine(instance.TrySendToRunningInstance(args, timeoutMs: 3000)
+                ? "Snipnova is already running. This launch was handed to the running instance."
+                : "Snipnova is already running but did not respond. Close the other instance and try again.");
             return 0;
         }
 

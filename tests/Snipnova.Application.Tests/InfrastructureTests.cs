@@ -1,5 +1,6 @@
 using SkiaSharp;
 using Snipnova.Application.Capture;
+using Snipnova.Application.Startup;
 using Snipnova.Application.Hotkeys;
 using Snipnova.Application.ViewModels;
 using Snipnova.Core.Capture;
@@ -267,6 +268,25 @@ public class SettingsPersistenceTests
     }
 
     [Fact]
+    public async Task A_missing_settings_file_is_reported_as_a_first_run()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "settings.json");
+
+        var first = new JsonSettingsService(path);
+        first.Load();
+        Assert.False(first.HasExistingSettings);
+
+        // Saving the defaults ends the first run, for this instance and for the next one.
+        await first.SaveAsync();
+        Assert.True(first.HasExistingSettings);
+
+        var second = new JsonSettingsService(path);
+        second.Load();
+        Assert.True(second.HasExistingSettings);
+    }
+
+    [Fact]
     public async Task Service_persists_between_instances_and_raises_changed()
     {
         using var temp = new TempDirectory();
@@ -371,6 +391,92 @@ public class HotkeyManagerTests
         await _settings.SaveAsync();
         Assert.Equal(before + 1, _service.UnregisterCalls);
         Assert.Equal(HotkeyGesture.Parse("Ctrl+Alt+P"), _service.Registered[nameof(CaptureTrigger.Toolbar)]);
+    }
+}
+
+public class StartupPolicyTests
+{
+    [Fact]
+    public void The_first_run_ever_always_opens_the_window()
+    {
+        // Nothing else would be visible: the shortcut may be taken and the desktop may have no tray.
+        Assert.True(StartupPolicy.ShouldShowSettings(isFirstLaunch: true, hasExistingSettings: false, startMinimized: true));
+        Assert.True(StartupPolicy.ShouldShowSettings(isFirstLaunch: true, hasExistingSettings: false, startMinimized: false));
+    }
+
+    [Fact]
+    public void Later_runs_respect_start_minimized()
+    {
+        Assert.False(StartupPolicy.ShouldShowSettings(isFirstLaunch: true, hasExistingSettings: true, startMinimized: true));
+        Assert.True(StartupPolicy.ShouldShowSettings(isFirstLaunch: true, hasExistingSettings: true, startMinimized: false));
+    }
+
+    [Fact]
+    public void A_second_launch_always_opens_the_window()
+    {
+        Assert.True(StartupPolicy.ShouldShowSettings(isFirstLaunch: false, hasExistingSettings: true, startMinimized: true));
+    }
+}
+
+public class HotkeyProblemReportTests
+{
+    private static HotkeyBinding Binding(CaptureTrigger trigger, string label, string gesture, HotkeyBindingState state, string message = "") =>
+        new(trigger, label, gesture, state, message);
+
+    [Fact]
+    public void Working_and_unassigned_shortcuts_are_not_a_problem()
+    {
+        Assert.Null(HotkeyManager.DescribeProblems([
+            Binding(CaptureTrigger.Toolbar, "Open capture toolbar", "PrintScreen", HotkeyBindingState.Active),
+            Binding(CaptureTrigger.Fullscreen, "Capture fullscreen", "", HotkeyBindingState.Unassigned),
+        ]));
+        Assert.Null(HotkeyManager.DescribeProblems([]));
+    }
+
+    [Fact]
+    public void A_single_conflict_names_the_shortcut_and_keeps_its_guidance()
+    {
+        var report = HotkeyManager.DescribeProblems([
+            Binding(CaptureTrigger.Toolbar, "Open capture toolbar", "PrintScreen", HotkeyBindingState.Conflict, "PrintScreen is already used by the system."),
+        ]);
+        Assert.NotNull(report);
+        Assert.Contains("Open capture toolbar", report.Message);
+        Assert.Equal("PrintScreen is already used by the system.", report.Detail);
+    }
+
+    [Fact]
+    public void Several_problems_are_counted()
+    {
+        var report = HotkeyManager.DescribeProblems([
+            Binding(CaptureTrigger.Toolbar, "Open capture toolbar", "PrintScreen", HotkeyBindingState.Conflict, "taken"),
+            Binding(CaptureTrigger.Rectangle, "Capture rectangle", "Banana", HotkeyBindingState.Invalid, "not valid"),
+        ]);
+        Assert.Equal("2 shortcuts are not working", report!.Message);
+        Assert.Equal("taken", report.Detail);
+    }
+
+    [Fact]
+    public void A_problem_without_a_message_still_says_something_useful()
+    {
+        var report = HotkeyManager.DescribeProblems([
+            Binding(CaptureTrigger.Toolbar, "Open capture toolbar", "Ctrl+P", HotkeyBindingState.Unsupported),
+        ]);
+        Assert.Contains("Ctrl+P", report!.Detail);
+    }
+
+    [Fact]
+    public void Wayland_reports_its_own_shortcut_as_unsupported_with_the_command_to_bind()
+    {
+        var settings = new ShortcutSettings();
+        var capabilities = PlatformCapabilities.ForLinux(new LinuxSession(LinuxSessionType.Wayland, LinuxDesktop.Hyprland));
+        var bindings = HotkeyManager.Validate(settings)
+            .Select(b => b.State == HotkeyBindingState.Active
+                ? b with { State = HotkeyBindingState.Unsupported, Message = capabilities.HotkeyGuidance }
+                : b)
+            .ToArray();
+
+        var report = HotkeyManager.DescribeProblems(bindings);
+        Assert.Contains("snipnova --capture rectangle", report!.Detail);
     }
 }
 

@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Snipnova.Application.Abstractions;
 using Snipnova.Application.Capture;
 using Snipnova.Application.Hotkeys;
+using Snipnova.Application.Startup;
 using Snipnova.Application.ViewModels;
 using Snipnova.Core.Settings;
 using Snipnova.Desktop.Controls;
@@ -117,6 +118,11 @@ public sealed class AppController(
 
         hotkeys.Triggered += trigger => Dispatcher.UIThread.Post(() => Capture(trigger));
         hotkeys.Apply();
+        // A shortcut the desktop already owns, or one the session cannot register at all, would otherwise
+        // leave the user pressing a key that does nothing with no way to find out why.
+        if (HotkeyManager.DescribeProblems(hotkeys.Bindings) is { } problem)
+            notifications.Show(problem.Message, problem.Detail, isError: true, onClick: () => ShowSettingsSection("Shortcuts"));
+
         // While the user records a new shortcut the existing ones must not fire.
         HotkeyBox.RecordingChanged += recording =>
         {
@@ -128,7 +134,12 @@ public sealed class AppController(
         instance.ArgumentsReceived += received => Dispatcher.UIThread.Post(() => HandleArguments(received, firstLaunch: false));
         instance.StartListening();
 
+        var isFirstRun = !settings.HasExistingSettings;
         HandleArguments(args, firstLaunch: true);
+
+        // Write the defaults once, so the next start is no longer a first run and the user has a file to edit.
+        // Closing the settings window saves nothing by itself, since nothing was changed.
+        if (isFirstRun) _ = settings.SaveAsync();
     }
 
     public void Capture(CaptureTrigger trigger) => _ = CaptureAndTrimAsync(trigger);
@@ -154,12 +165,14 @@ public sealed class AppController(
 
     public void ShowSettings() => services.GetRequiredService<ISettingsWindowService>().Show();
 
-    public void ShowAbout()
+    public void ShowAbout() => ShowSettingsSection("About");
+
+    private void ShowSettingsSection(string section)
     {
         ShowSettings();
-        // The About page is the last section of the settings window.
-        if (services.GetRequiredService<HostWindowProvider>().ActiveWindow?.DataContext is SettingsViewModel vm)
-            vm.SelectedSection = vm.Sections.Length - 1;
+        if (services.GetRequiredService<HostWindowProvider>().ActiveWindow?.DataContext is not SettingsViewModel vm) return;
+        var index = Array.IndexOf(vm.Sections, section);
+        if (index >= 0) vm.SelectedSection = index;
     }
 
     public void OpenScreenshotFolder()
@@ -213,8 +226,8 @@ public sealed class AppController(
             }
         }
 
-        // Plain start: a second launch brings up the settings; the first one only when not starting minimized.
-        if (!firstLaunch || !settings.Current.General.StartMinimized) ShowSettings();
+        if (StartupPolicy.ShouldShowSettings(firstLaunch, settings.HasExistingSettings, settings.Current.General.StartMinimized))
+            ShowSettings();
     }
 
     private void ApplyAppearance(AppSettings current)

@@ -15,6 +15,9 @@ public enum HotkeyBindingState
     Unsupported,
 }
 
+/// <summary>A short, user facing summary of shortcuts that are not working.</summary>
+public sealed record HotkeyProblemReport(string Message, string Detail);
+
 public sealed record HotkeyBinding(CaptureTrigger Trigger, string Label, string Gesture, HotkeyBindingState State, string Message);
 
 /// <summary>Keeps the global shortcuts in sync with the settings and reports conflicts.</summary>
@@ -48,6 +51,27 @@ public sealed class HotkeyManager : IDisposable
         (CaptureTrigger.Application, "Capture application", s.Application),
         (CaptureTrigger.Fullscreen, "Capture fullscreen", s.Fullscreen),
     ];
+
+    /// <summary>
+    /// Summarizes the shortcuts that are not usable, or null when every configured shortcut works.
+    /// Unassigned shortcuts are a choice, not a problem.
+    /// </summary>
+    public static HotkeyProblemReport? DescribeProblems(IReadOnlyList<HotkeyBinding> bindings)
+    {
+        var problems = bindings
+            .Where(b => b.State is not (HotkeyBindingState.Active or HotkeyBindingState.Unassigned))
+            .ToArray();
+        if (problems.Length == 0) return null;
+
+        var first = problems[0];
+        var message = problems.Length == 1
+            ? $"The \"{first.Label}\" shortcut is not working"
+            : $"{problems.Length} shortcuts are not working";
+        var detail = first.Message.Length > 0
+            ? first.Message
+            : $"{first.Gesture} could not be registered.";
+        return new HotkeyProblemReport(message, detail);
+    }
 
     /// <summary>Checks the configured shortcuts against each other without touching the system.</summary>
     public static IReadOnlyList<HotkeyBinding> Validate(ShortcutSettings shortcuts)

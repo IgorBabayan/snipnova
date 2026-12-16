@@ -20,6 +20,7 @@
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
         <TextBlock x:Name="MessageText" FontWeight="Medium" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
         <TextBlock x:Name="DetailText" Classes="muted" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="HintText" Classes="muted" Text="Click to open settings" IsVisible="False" Opacity="0.75" Margin="0,2,0,0"/>
       </StackPanel>
     </Grid>
   </Border>

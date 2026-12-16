@@ -63,6 +63,7 @@ internal sealed class FakeSettings : ISettingsService
 {
     public AppSettings Current { get; set; } = new();
     public string FilePath => "/config/settings.json";
+    public bool HasExistingSettings { get; set; } = true;
     public int SaveCount { get; private set; }
     public event Action<AppSettings>? Changed;
     public void Load() { }
@@ -84,11 +85,13 @@ internal sealed class FakeNotifications : INotificationService
 {
     public List<(string Message, string? Detail)> Shown { get; } = [];
     public List<string> Errors { get; } = [];
+    public Action? LastAction { get; private set; }
 
-    public void Show(string message, string? detail = null, bool isError = false)
+    public void Show(string message, string? detail = null, bool isError = false, Action? onClick = null)
     {
         Shown.Add((message, detail));
         if (isError) Errors.Add(message);
+        LastAction = onClick;
     }
 }
 

@@ -86,6 +86,8 @@ public interface ISettingsService
 {
     AppSettings Current { get; }
     string FilePath { get; }
+    /// <summary>True when <see cref="Load"/> found a settings file, i.e. this is not the first run.</summary>
+    bool HasExistingSettings { get; }
     /// <summary>Raised after settings were modified and persisted.</summary>
     event Action<AppSettings>? Changed;
     void Load();
@@ -94,7 +96,8 @@ public interface ISettingsService
 
 public interface INotificationService
 {
-    void Show(string message, string? detail = null, bool isError = false);
+    /// <summary>Shows a short message. When <paramref name="onClick"/> is given the message is clickable.</summary>
+    void Show(string message, string? detail = null, bool isError = false, Action? onClick = null);
 }
 
 public interface ISystemTrayService

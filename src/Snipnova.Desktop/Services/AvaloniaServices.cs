@@ -138,11 +138,11 @@ public sealed class ToastNotificationService : INotificationService
     private ToastWindow? _current;
     private DispatcherTimer? _timer;
 
-    public void Show(string message, string? detail = null, bool isError = false) => Dispatcher.UIThread.Post(() =>
+    public void Show(string message, string? detail = null, bool isError = false, Action? onClick = null) => Dispatcher.UIThread.Post(() =>
     {
         _timer?.Stop();
         _current?.Close();
-        var toast = _current = new ToastWindow(message, detail, isError);
+        var toast = _current = new ToastWindow(message, detail, isError, onClick);
         toast.Closed += (_, _) =>
         {
             if (ReferenceEquals(_current, toast)) _current = null;

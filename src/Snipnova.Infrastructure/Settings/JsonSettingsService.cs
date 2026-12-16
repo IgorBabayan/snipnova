@@ -59,17 +59,21 @@ public sealed class JsonSettingsService(string? filePath = null) : ISettingsServ
 
     public string FilePath { get; } = filePath ?? Path.Combine(AppPaths.ConfigDirectory, "settings.json");
     public AppSettings Current { get; private set; } = new();
+    public bool HasExistingSettings { get; private set; }
     public event Action<AppSettings>? Changed;
 
     public void Load()
     {
         try
         {
-            Current = File.Exists(FilePath) ? SettingsSerializer.Deserialize(File.ReadAllText(FilePath)) : new AppSettings();
+            var exists = File.Exists(FilePath);
+            Current = exists ? SettingsSerializer.Deserialize(File.ReadAllText(FilePath)) : new AppSettings();
+            HasExistingSettings = exists;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Current = new AppSettings();
+            HasExistingSettings = false;
         }
     }
 
@@ -86,6 +90,7 @@ public sealed class JsonSettingsService(string? filePath = null) : ISettingsServ
             var temp = FilePath + ".tmp";
             await File.WriteAllTextAsync(temp, json).ConfigureAwait(false);
             File.Move(temp, FilePath, overwrite: true);
+            HasExistingSettings = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

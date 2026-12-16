@@ -4,13 +4,22 @@ using Avalonia.Input;
 
 namespace Snipnova.Desktop.Views;
 
-/// <summary>A small non-activating confirmation in the bottom-right corner. Clicking it dismisses it.</summary>
+/// <summary>A small non-activating confirmation in the bottom-right corner. Clicking it dismisses it and runs its action, if it has one.</summary>
 public sealed partial class ToastWindow : Window
 {
+    private readonly Action? _onClick;
+
     public ToastWindow() => InitializeComponent();
 
-    public ToastWindow(string message, string? detail, bool isError = false) : this()
+    public ToastWindow(string message, string? detail, bool isError = false, Action? onClick = null) : this()
     {
+        _onClick = onClick;
+        if (onClick is not null)
+        {
+            Cursor = new Cursor(StandardCursorType.Hand);
+            HintText.IsVisible = true;
+        }
+
         // A utility window is kept out of task switchers and pagers on X11. Ignored on other platforms.
         X11Properties.SetNetWmWindowType(this, Avalonia.Controls.Platform.X11NetWmWindowType.Utility);
         MessageText.Text = message;
@@ -59,5 +68,6 @@ public sealed partial class ToastWindow : Window
     {
         base.OnPointerPressed(e);
         Close();
+        _onClick?.Invoke();
     }
 }
