@@ -700,6 +700,43 @@ public class SettingsViewModelTests
     }
 
     [Fact]
+    public void The_repair_is_offered_even_when_the_system_setting_looks_clear()
+    {
+        // The setting may simply not be recorded, so a configured Print Screen always gets the offer.
+        _systemOverride = new FakeSystemOverride(repairable: "PrintScreen");
+        using var vm = Create();
+        Assert.False(vm.HasSystemOverride);
+        Assert.True(vm.CanRepairShortcut);
+        Assert.Contains("PrintScreen", vm.RepairOffer);
+    }
+
+    [Fact]
+    public void The_repair_is_not_offered_for_a_shortcut_the_user_does_not_use()
+    {
+        _settings.Current.Shortcuts.OpenToolbar = "Ctrl+Shift+F9";
+        _systemOverride = new FakeSystemOverride(repairable: "PrintScreen");
+        using var vm = Create();
+        Assert.False(vm.CanRepairShortcut);
+    }
+
+    [Fact]
+    public void Only_one_offer_is_shown_when_the_system_is_known_to_hold_the_shortcut()
+    {
+        _systemOverride = new FakeSystemOverride("PrintScreen");
+        using var vm = Create();
+        Assert.True(vm.HasSystemOverride);
+        Assert.False(vm.CanRepairShortcut);
+    }
+
+    [Fact]
+    public void Diagnostics_report_the_system_setting()
+    {
+        _systemOverride = new FakeSystemOverride(repairable: "PrintScreen");
+        using var vm = Create();
+        Assert.Contains("the system may be using this shortcut", vm.ShortcutDiagnostics);
+    }
+
+    [Fact]
     public void No_repair_is_offered_when_nothing_competes_for_the_shortcut()
     {
         using var vm = Create();

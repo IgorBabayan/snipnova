@@ -84,6 +84,14 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         UpdateLastReceived();
         _hasSystemOverride = systemOverride.OverriddenShortcut is not null;
         SystemOverrideDescription = systemOverride.Description;
+        // Detection reads a system setting that may simply not be recorded, so the repair is offered for the
+        // shortcut either way whenever it is the one configured.
+        _canRepairShortcut = !_hasSystemOverride
+            && systemOverride.RepairableShortcut is { } repairable
+            && HotkeyManager.Describe(settings.Current.Shortcuts).Any(s => HotkeyGesture.TryParse(s.Gesture, out var g) && g == repairable);
+        RepairOffer = systemOverride.RepairableShortcut is { } shortcut
+            ? $"If {shortcut} does nothing, the system may be keeping it. Snipnova can hand it back."
+            : "";
 
         Load();
     }
@@ -92,7 +100,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private static readonly string[] ViewOnlyProperties =
     [
         nameof(SelectedSection), nameof(IsLossyFormat), nameof(FilenamePreview),
-        nameof(LastReceived), nameof(HasSystemOverride), nameof(SystemOverrideStatus),
+        nameof(LastReceived), nameof(HasSystemOverride), nameof(CanRepairShortcut), nameof(SystemOverrideStatus),
     ];
 
     public string[] Sections { get; } = ["General", "Shortcuts", "Output", "Capture", "Appearance", "About"];
@@ -117,6 +125,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     /// <summary>What this session can do with global shortcuts, for diagnosing a shortcut that does nothing.</summary>
     public string ShortcutDiagnostics { get; }
+
+    /// <summary>Shown when the platform can hand a shortcut back but is not known to be holding it.</summary>
+    public string RepairOffer { get; }
     public string Version { get; } =
         typeof(SettingsViewModel).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
     public string License => "MIT License · Copyright © 2026 Igor Babayan";
@@ -124,6 +135,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private int _selectedSection;
     [ObservableProperty] private bool _hasSystemOverride;
+    [ObservableProperty] private bool _canRepairShortcut;
     [ObservableProperty] private string _lastReceived = "";
     [ObservableProperty] private string _systemOverrideStatus = "";
 
@@ -195,6 +207,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         // The shortcut can be registered again now; the binding list refreshes with it.
         _hotkeys.Apply();
         HasSystemOverride = _systemOverride.OverriddenShortcut is not null;
+        CanRepairShortcut = false;
         SystemOverrideStatus = HasSystemOverride
             ? "The setting is still in place. Please turn it off in your system settings."
             : "Done. If the shortcut still does nothing, sign out and back in.";
@@ -218,6 +231,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             capabilities.GlobalHotkeys ? "global shortcuts supported" : "global shortcuts not available",
         };
         if (systemOverride.OverriddenShortcut is { } taken) parts.Add($"the system is taking {taken}");
+        if (systemOverride.SystemStatus.Length > 0) parts.Add(systemOverride.SystemStatus);
         return string.Join(" · ", parts);
     }
 

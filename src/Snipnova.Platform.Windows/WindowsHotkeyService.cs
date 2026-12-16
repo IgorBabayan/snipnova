@@ -78,28 +78,6 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
         _ready.Dispose();
     }
 
-    /// <summary>
-    /// True when Windows itself opens Snipping Tool on Print Screen. RegisterHotKey still succeeds in that case,
-    /// but both tools would react to the key, so the user has to turn the Windows option off.
-    /// </summary>
-    public static bool IsPrintScreenBoundToSnippingTool()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Keyboard");
-            return key?.GetValue("PrintScreenKeyForSnippingEnabled") switch
-            {
-                int value => value != 0,
-                // Windows 11 23H2 and later enable the option by default without writing the value.
-                _ => Environment.OSVersion.Version.Build >= 22631,
-            };
-        }
-        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
-        {
-            return false;
-        }
-    }
-
     internal static bool TryGetVirtualKey(string key, out uint vk)
     {
         vk = key switch

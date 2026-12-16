@@ -34,8 +34,36 @@ public sealed class WindowsPrintScreenOverride : ISystemShortcutOverride
     private const string KeyboardKey = @"Control Panel\Keyboard";
     private const string ValueName = "PrintScreenKeyForSnippingEnabled";
 
-    public HotkeyGesture? OverriddenShortcut =>
-        WindowsHotkeyService.IsPrintScreenBoundToSnippingTool() ? HotkeyGesture.Parse("PrintScreen") : null;
+    /// <summary>The option shipped on by default with Windows 11 22H2. On Windows 10 it exists but defaults to off.</summary>
+    private const int FirstBuildOnByDefault = 22621;
+
+    /// <summary>The stored setting, or null when Windows has never written it.</summary>
+    public static bool? ReadSetting()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(KeyboardKey);
+            return key?.GetValue(ValueName) is int value ? value != 0 : null;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
+    }
+
+    public static bool IsEnabled() => ReadSetting() ?? Environment.OSVersion.Version.Build >= FirstBuildOnByDefault;
+
+    public HotkeyGesture? OverriddenShortcut => IsEnabled() ? HotkeyGesture.Parse("PrintScreen") : null;
+
+    public HotkeyGesture? RepairableShortcut => HotkeyGesture.Parse("PrintScreen");
+
+    public string SystemStatus => ReadSetting() switch
+    {
+        true => "Windows is set to use Print Screen for its own screen capture",
+        false => "Windows is not set to use Print Screen",
+        null => $"Windows has not recorded a Print Screen setting (build {Environment.OSVersion.Version.Build}), " +
+                $"which counts as on from build {FirstBuildOnByDefault}",
+    };
 
     public string Description =>
         "Windows opens Snipping Tool when Print Screen is pressed, so Snipnova never receives the key. " +
@@ -64,7 +92,7 @@ public sealed class WindowsPrintScreenOverride : ISystemShortcutOverride
 
 public sealed class WindowsCapabilitiesService : IPlatformCapabilitiesService
 {
-    public PlatformCapabilities Current { get; } = Create(WindowsHotkeyService.IsPrintScreenBoundToSnippingTool());
+    public PlatformCapabilities Current { get; } = Create(WindowsPrintScreenOverride.IsEnabled());
 
     public static PlatformCapabilities Create(bool printScreenOpensSnippingTool)
     {

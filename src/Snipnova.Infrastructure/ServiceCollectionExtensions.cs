@@ -11,6 +11,8 @@ namespace Snipnova.Infrastructure;
 public sealed class NoSystemShortcutOverride : ISystemShortcutOverride
 {
     public Core.Input.HotkeyGesture? OverriddenShortcut => null;
+    public Core.Input.HotkeyGesture? RepairableShortcut => null;
+    public string SystemStatus => "";
     public string Description => "";
     public bool TryDisable() => false;
 }

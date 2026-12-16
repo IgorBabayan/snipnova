@@ -63,8 +63,17 @@ public interface IGlobalHotkeyService : IDisposable
 /// </summary>
 public interface ISystemShortcutOverride
 {
-    /// <summary>The shortcut the system is taking, or null when nothing is in the way.</summary>
+    /// <summary>The shortcut the system is taking, as far as can be detected, or null when nothing is in the way.</summary>
     HotkeyGesture? OverriddenShortcut { get; }
+
+    /// <summary>
+    /// The shortcut this platform can hand back to Snipnova, whether or not it currently looks taken.
+    /// Detection can be wrong, so the repair is offered for this shortcut either way.
+    /// </summary>
+    HotkeyGesture? RepairableShortcut { get; }
+
+    /// <summary>The current system setting in plain words, for the diagnostics line. Empty when not applicable.</summary>
+    string SystemStatus { get; }
 
     /// <summary>What the system does with it, and what turning it off means. Empty when nothing is in the way.</summary>
     string Description { get; }
