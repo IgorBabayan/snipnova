@@ -10,9 +10,7 @@
     <configurations />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="37611c74-0955-47d8-9476-9ea0f00cc040" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-    </list>
+    <list default="true" id="37611c74-0955-47d8-9476-9ea0f00cc040" name="Changes" comment="" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -139,7 +137,8 @@
   <component name="VcsManagerConfiguration">
     <option name="CLEAR_INITIAL_COMMIT_MESSAGE" value="true" />
     <MESSAGE value="initial commit" />
-    <option name="LAST_COMMIT_MESSAGE" value="initial commit" />
+    <MESSAGE value="Add Snipnova core capture pipeline for Windows and Linux&#10;&#10;Create the solution (Core, Application, Infrastructure, Platform.Windows,&#10;Platform.Linux, Desktop) with MVVM, DI and central package management.&#10;&#10;- Capture: rectangle, active window, application and fullscreen modes on a&#10;  frozen desktop snapshot with overlay, floating toolbar, magnifier,&#10;  crosshair and keyboard adjustment&#10;- Windows: GDI capture, window enumeration, PrintWindow, RegisterHotKey,&#10;  autostart, Snipping Tool conflict guidance&#10;- Linux: X11 capture, EWMH windows, key grabs, covered-window capture under&#10;  a compositing manager; Wayland capture through the XDG Desktop Portal&#10;- Output: clipboard and file saving (PNG, JPEG, WebP, BMP) with filename&#10;  patterns and collision-safe names&#10;- Settings window, JSON settings, tray menu, single instance with command&#10;  forwarding, toast notifications, runtime capability service&#10;- Memory is returned to the OS after each capture&#10;- 176 unit tests and a CI workflow for Windows and Linux" />
+    <option name="LAST_COMMIT_MESSAGE" value="Add Snipnova core capture pipeline for Windows and Linux&#10;&#10;Create the solution (Core, Application, Infrastructure, Platform.Windows,&#10;Platform.Linux, Desktop) with MVVM, DI and central package management.&#10;&#10;- Capture: rectangle, active window, application and fullscreen modes on a&#10;  frozen desktop snapshot with overlay, floating toolbar, magnifier,&#10;  crosshair and keyboard adjustment&#10;- Windows: GDI capture, window enumeration, PrintWindow, RegisterHotKey,&#10;  autostart, Snipping Tool conflict guidance&#10;- Linux: X11 capture, EWMH windows, key grabs, covered-window capture under&#10;  a compositing manager; Wayland capture through the XDG Desktop Portal&#10;- Output: clipboard and file saving (PNG, JPEG, WebP, BMP) with filename&#10;  patterns and collision-safe names&#10;- Settings window, JSON settings, tray menu, single instance with command&#10;  forwarding, toast notifications, runtime capability service&#10;- Memory is returned to the OS after each capture&#10;- 176 unit tests and a CI workflow for Windows and Linux" />
   </component>
   <component name="XDebuggerManager">
     <breakpoint-manager>
