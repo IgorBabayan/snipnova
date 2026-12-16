@@ -31,10 +31,12 @@ public sealed class CapturedFrame(PixelBuffer pixels, ScreenRect virtualBounds) 
 
 /// <summary>
 /// What the user picked in the capture overlay, in frame pixels. <paramref name="RememberOutput"/> is false for
-/// a one-off choice (Ctrl+C), which must not replace the output targets the user has configured.
+/// a one-off choice (Ctrl+C, Ctrl+S, Ctrl+Shift+S), which must not replace the output targets the user has
+/// configured. <paramref name="SaveAs"/> asks where to save this one screenshot, whatever the settings say.
 /// </summary>
 public sealed record CaptureSelection(
-    CaptureMode Mode, ScreenRect FrameRect, WindowInfo? Window, bool CopyToClipboard, bool SaveToFile, bool RememberOutput = true);
+    CaptureMode Mode, ScreenRect FrameRect, WindowInfo? Window, bool CopyToClipboard, bool SaveToFile, bool RememberOutput = true,
+    bool SaveAs = false);
 
 public static class WindowGeometry
 {

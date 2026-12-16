@@ -84,6 +84,8 @@ public sealed partial class OverlayWindow : Window
             case Key.F: _session.SelectModeCommand.Execute(CaptureMode.Fullscreen); break;
             case Key.C when e.KeyModifiers == KeyModifiers.Control: _session.CopySelection(); break;
             case Key.C: _session.CopyToClipboard = !_session.CopyToClipboard; break;
+            case Key.S when e.KeyModifiers == KeyModifiers.Control: _session.SaveSelection(); break;
+            case Key.S when e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift): _session.SaveSelection(saveAs: true); break;
             case Key.S: _session.SaveToFile = !_session.SaveToFile; break;
             default: e.Handled = false; break;
         }

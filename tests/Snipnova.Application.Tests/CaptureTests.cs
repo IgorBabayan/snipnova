@@ -92,6 +92,27 @@ public class CaptureOutputPipelineTests
     }
 
     [Fact]
+    public async Task Save_as_asks_for_a_path_even_when_the_settings_save_without_asking()
+    {
+        _dialogs.SavePath = "/home/me/picked.png";
+        using var image = PixelBuffer.Allocate(8, 6, isOpaque: true);
+        var result = await _pipeline.ProcessAsync(
+            image, copy: false, save: true, new OutputSettings(), TestContext.Current.CancellationToken, saveAs: true);
+        Assert.Equal("/home/me/picked.png", result.SavedPath);
+        Assert.Equal(["/home/me/picked.png"], _storage.Saved);
+        Assert.Equal("Screenshot_2026-12-16_17-30-45.png", _dialogs.LastSuggestedName);
+        Assert.False(result.Copied);
+    }
+
+    [Fact]
+    public async Task Saving_without_save_as_never_opens_the_dialog()
+    {
+        var result = await Run(copy: false, save: true);
+        Assert.Null(_dialogs.LastSuggestedName);
+        Assert.NotNull(result.SavedPath);
+    }
+
+    [Fact]
     public async Task Cancelling_the_save_dialog_saves_nothing_and_reports_no_error()
     {
         _dialogs.SavePath = null;
@@ -114,11 +135,12 @@ public class CaptureCoordinatorTests
     private readonly FakeSettings _settings = new();
     private readonly FakeNotifications _notifications = new();
     private readonly FakeCapabilities _capabilities = new(PlatformCapabilities.ForWindows());
+    private readonly FakeDialogs _dialogs = new();
     private FakeOverlay _overlay = new(session => session.Cancel());
 
     private CaptureCoordinator Create() => new(
         _screen, _windows, _windows, new FakeMonitors(Left, Main), _overlay, _capabilities, _settings,
-        new CaptureOutputPipeline(_clipboard, _storage, new FakeDialogs(), TimeProvider.System), _notifications, TimeProvider.System);
+        new CaptureOutputPipeline(_clipboard, _storage, _dialogs, TimeProvider.System), _notifications, TimeProvider.System);
 
     private static void Drag(CaptureOverlayViewModel session, ScreenPoint from, ScreenPoint to)
     {
@@ -364,6 +386,62 @@ public class CaptureCoordinatorTests
         Assert.True(_settings.Current.Output.SaveToFile);
         Assert.False(_settings.Current.Output.CopyToClipboard);
         Assert.Equal(0, _settings.SaveCount);
+    }
+
+    [Fact]
+    public async Task Save_shortcut_saves_only_to_a_file_and_keeps_the_configured_targets()
+    {
+        _overlay = new FakeOverlay(session =>
+        {
+            Drag(session, new(900, 100), new(1099, 249));
+            Assert.True(session.SaveSelection());
+        });
+
+        var result = await Create().CaptureAsync(CaptureTrigger.Rectangle, TestContext.Current.CancellationToken);
+        Assert.False(result!.Copied);
+        Assert.Equal(["/pictures/Screenshot/auto.png"], _storage.Saved);
+        Assert.Empty(_clipboard.Images);
+        Assert.Null(_dialogs.LastSuggestedName);
+        // A one-off save must not switch copying off for every later capture.
+        Assert.True(_settings.Current.Output.CopyToClipboard);
+        Assert.False(_settings.Current.Output.SaveToFile);
+        Assert.Equal(0, _settings.SaveCount);
+    }
+
+    [Fact]
+    public async Task Save_as_shortcut_saves_to_the_path_picked_in_the_dialog()
+    {
+        _dialogs.SavePath = "/home/me/picked.png";
+        _overlay = new FakeOverlay(session =>
+        {
+            Drag(session, new(900, 100), new(1099, 249));
+            Assert.True(session.SaveSelection(saveAs: true));
+        });
+
+        var result = await Create().CaptureAsync(CaptureTrigger.Rectangle, TestContext.Current.CancellationToken);
+        Assert.Equal("/home/me/picked.png", result!.SavedPath);
+        Assert.Equal(["/home/me/picked.png"], _storage.Saved);
+        Assert.Empty(_clipboard.Images);
+        Assert.NotNull(_dialogs.LastSuggestedName);
+        Assert.False(_settings.Current.Output.AskWhereToSave);
+        Assert.Equal(0, _settings.SaveCount);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_save_as_dialog_discards_the_capture_without_an_error()
+    {
+        _dialogs.SavePath = null;
+        _overlay = new FakeOverlay(session =>
+        {
+            Drag(session, new(900, 100), new(1099, 249));
+            Assert.True(session.SaveSelection(saveAs: true));
+        });
+
+        var result = await Create().CaptureAsync(CaptureTrigger.Rectangle, TestContext.Current.CancellationToken);
+        Assert.False(result!.Succeeded);
+        Assert.Empty(_storage.Saved);
+        Assert.Empty(_clipboard.Images);
+        Assert.Empty(_notifications.Shown);
     }
 
     [Fact]
@@ -632,6 +710,66 @@ public class CaptureOverlayViewModelTests
         session.Frame.Dispose();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Save_shortcuts_complete_the_rectangle_selection_for_a_file_only(bool saveAs)
+    {
+        var session = Create();
+        session.OnPointerPressed(new(100, 100));
+        session.OnPointerMoved(new(399, 299));
+        session.OnPointerReleased(new(399, 299));
+
+        Assert.True(session.SaveSelection(saveAs));
+        Assert.Equal(
+            new CaptureSelection(CaptureMode.Rectangle, new ScreenRect(100, 100, 300, 200), null, false, true, RememberOutput: false, SaveAs: saveAs),
+            await session.Completion);
+        // The toolbar toggles describe the regular capture and are left as they were.
+        Assert.True(session.CopyToClipboard);
+        Assert.False(session.SaveToFile);
+        session.Frame.Dispose();
+    }
+
+    [Fact]
+    public void Save_shortcuts_without_a_selection_only_explain()
+    {
+        var session = Create();
+        Assert.False(session.SaveSelection());
+        Assert.Contains("Ctrl+S to save it", session.Hint);
+        Assert.False(session.SaveSelection(saveAs: true));
+        Assert.Contains("Ctrl+Shift+S to save it", session.Hint);
+        Assert.False(session.IsCompleted);
+
+        // A selection that is still being dragged is not final yet.
+        session.OnPointerPressed(new(100, 100));
+        session.OnPointerMoved(new(300, 300));
+        Assert.False(session.SaveSelection());
+        Assert.False(session.IsCompleted);
+        session.Frame.Dispose();
+    }
+
+    [Fact]
+    public async Task Save_shortcut_saves_the_hovered_window_in_application_mode_and_the_display_in_fullscreen_mode()
+    {
+        var window = new WindowInfo(7, "Editor", "editor", new ScreenRect(200, 100, 400, 300), 1);
+        var application = Create(mode: CaptureMode.Application, windows: [window]);
+        Assert.False(application.SaveSelection());
+        application.OnPointerMoved(new(300, 200));
+        Assert.True(application.SaveSelection());
+        var picked = await application.Completion;
+        Assert.Equal(window, picked!.Window);
+        Assert.True(picked.SaveToFile);
+        Assert.False(picked.CopyToClipboard);
+        application.Frame.Dispose();
+
+        var fullscreen = Create(mode: CaptureMode.Fullscreen);
+        Assert.True(fullscreen.SaveSelection(saveAs: true));
+        var display = await fullscreen.Completion;
+        Assert.Equal(new ScreenRect(0, 0, 1000, 700), display!.FrameRect);
+        Assert.True(display.SaveAs);
+        fullscreen.Frame.Dispose();
+    }
+
     [Fact]
     public void Copy_shortcut_without_a_selection_only_explains()
     {
@@ -689,6 +827,7 @@ public class CaptureOverlayViewModelTests
         session.OnPointerMoved(new(300, 300));
         session.OnPointerReleased(new(300, 300));
         Assert.Contains("Ctrl+C to copy", session.Hint);
+        Assert.Contains("Ctrl+S to save", session.Hint);
         session.Frame.Dispose();
     }
 

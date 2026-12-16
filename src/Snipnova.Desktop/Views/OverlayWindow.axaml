@@ -44,7 +44,7 @@
           <Button Classes="tool" Classes.on="{Binding CopyToClipboard}" ToolTip.Tip="Copy to clipboard (C) · copy now (Ctrl+C)" Click="OnToggleCopy">
             <Path Classes="icon" Data="{StaticResource IconClipboard}"/>
           </Button>
-          <Button Classes="tool" Classes.on="{Binding SaveToFile}" ToolTip.Tip="Save to file (S)" Click="OnToggleSave">
+          <Button Classes="tool" Classes.on="{Binding SaveToFile}" ToolTip.Tip="Save to file (S) · save now (Ctrl+S) · save as (Ctrl+Shift+S)" Click="OnToggleSave">
             <Path Classes="icon" Data="{StaticResource IconSave}"/>
           </Button>
 

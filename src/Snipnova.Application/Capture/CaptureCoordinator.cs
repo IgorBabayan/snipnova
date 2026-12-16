@@ -130,7 +130,7 @@ public sealed class CaptureCoordinator(
         using (image)
         {
             await RememberChoicesAsync(selection);
-            var result = await output.ProcessAsync(image, selection.CopyToClipboard, selection.SaveToFile, current.Output, ct);
+            var result = await output.ProcessAsync(image, selection.CopyToClipboard, selection.SaveToFile, current.Output, ct, selection.SaveAs);
             if (!result.Succeeded && result.Errors.Count == 0) return result;
             if (current.General.ShowNotifications || !result.Succeeded) notifications.Show(result.Message, result.Detail, isError: !result.Succeeded);
             return result;

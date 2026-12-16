@@ -151,6 +151,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool UnhookWindowsHookEx(nint hook);
     [LibraryImport("user32.dll")] public static partial nint CallNextHookEx(nint hook, int code, nuint wParam, nint lParam);
     [LibraryImport("user32.dll")] public static partial short GetAsyncKeyState(int vk);
+    public const byte VK_MENU_MASK = 0xE8;
+    public const uint KEYEVENTF_KEYUP = 0x0002;
+    [LibraryImport("user32.dll", EntryPoint = "keybd_event")] public static partial void SendKeyEvent(byte vk, byte scan, uint flags, nuint extraInfo);
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")] public static partial nint GetModuleHandle(nint name);
 
     // Hotkeys and the message loop
