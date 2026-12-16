@@ -43,6 +43,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private readonly IShellService _shell;
     private readonly IScreenshotStorageService _storage;
     private readonly HotkeyManager _hotkeys;
+    private readonly ISystemShortcutOverride _systemOverride;
     private readonly SynchronizationContext? _context = SynchronizationContext.Current;
     private bool _loading;
 
@@ -53,8 +54,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         IDialogService dialogs,
         IShellService shell,
         IScreenshotStorageService storage,
-        HotkeyManager hotkeys)
+        HotkeyManager hotkeys,
+        ISystemShortcutOverride systemOverride)
     {
+        _systemOverride = systemOverride;
         _settings = settings;
         _autoStart = autoStart;
         _dialogs = dialogs;
@@ -75,6 +78,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             ? hotkeys.Bindings.Select(b => new ShortcutItemViewModel(b, OnShortcutChanged)).ToArray()
             : HotkeyManager.Validate(settings.Current.Shortcuts).Select(b => new ShortcutItemViewModel(b, OnShortcutChanged)).ToArray();
         hotkeys.BindingsChanged += OnBindingsChanged;
+        _hasSystemOverride = systemOverride.OverriddenShortcut is not null;
+        SystemOverrideDescription = systemOverride.Description;
 
         Load();
     }
@@ -95,12 +100,17 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public string HotkeyGuidance { get; }
     public string CaptureGuidance { get; }
     public bool HasCaptureGuidance => CaptureGuidance.Length > 0;
+
+    /// <summary>A system setting is taking one of the shortcuts for itself and Snipnova can turn it off.</summary>
+    public string SystemOverrideDescription { get; }
     public string Version { get; } =
         typeof(SettingsViewModel).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
     public string License => "MIT License · Copyright © 2026 Igor Babayan";
     public string SettingsFilePath => _settings.FilePath;
 
     [ObservableProperty] private int _selectedSection;
+    [ObservableProperty] private bool _hasSystemOverride;
+    [ObservableProperty] private string _systemOverrideStatus = "";
 
     // General
     [ObservableProperty] private bool _launchOnStartup;
@@ -156,6 +166,23 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         var path = _storage.ResolveDirectory(_settings.Current.Output);
         System.IO.Directory.CreateDirectory(path);
         _shell.OpenFolder(path);
+    }
+
+    [RelayCommand]
+    private void FixSystemOverride()
+    {
+        if (!_systemOverride.TryDisable())
+        {
+            SystemOverrideStatus = "The setting could not be changed here. Please turn it off in your system settings.";
+            return;
+        }
+
+        // The shortcut can be registered again now; the binding list refreshes with it.
+        _hotkeys.Apply();
+        HasSystemOverride = _systemOverride.OverriddenShortcut is not null;
+        SystemOverrideStatus = HasSystemOverride
+            ? "The setting is still in place. Please turn it off in your system settings."
+            : "Done. If the shortcut still does nothing, sign out and back in.";
     }
 
     [RelayCommand] private void SetAccent(string color) => AccentColor = color;

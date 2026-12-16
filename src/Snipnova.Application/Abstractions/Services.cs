@@ -47,6 +47,23 @@ public interface IGlobalHotkeyService : IDisposable
     void UnregisterAll();
 }
 
+/// <summary>
+/// A system setting that takes a keyboard shortcut for itself. Such a shortcut can still be registered
+/// successfully while the system consumes the key before any application sees it, so this is reported
+/// separately from a failed registration.
+/// </summary>
+public interface ISystemShortcutOverride
+{
+    /// <summary>The shortcut the system is taking, or null when nothing is in the way.</summary>
+    HotkeyGesture? OverriddenShortcut { get; }
+
+    /// <summary>What the system does with it, and what turning it off means. Empty when nothing is in the way.</summary>
+    string Description { get; }
+
+    /// <summary>Turns the system setting off. Returns false when it could not be changed.</summary>
+    bool TryDisable();
+}
+
 public interface IClipboardService
 {
     Task SetImageAsync(PixelBuffer image, CancellationToken cancellationToken);

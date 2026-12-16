@@ -7,6 +7,14 @@ using Snipnova.Infrastructure.Storage;
 
 namespace Snipnova.Infrastructure;
 
+/// <summary>Used where no system setting competes with Snipnova's shortcuts.</summary>
+public sealed class NoSystemShortcutOverride : ISystemShortcutOverride
+{
+    public Core.Input.HotkeyGesture? OverriddenShortcut => null;
+    public string Description => "";
+    public bool TryDisable() => false;
+}
+
 public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddSnipnovaInfrastructure(this IServiceCollection services) => services
@@ -14,5 +22,7 @@ public static class ServiceCollectionExtensions
         .AddSingleton<IImageEncoderService, SkiaImageEncoderService>()
         .AddSingleton<IScreenshotStorageService>(sp => new ScreenshotStorageService(sp.GetRequiredService<IImageEncoderService>()))
         .AddSingleton<IShellService, ShellService>()
-        .AddSingleton(TimeProvider.System);
+        .AddSingleton(TimeProvider.System)
+        // Platform registrations run afterwards and replace this where a system setting can get in the way.
+        .AddSingleton<ISystemShortcutOverride, NoSystemShortcutOverride>();
 }

@@ -174,6 +174,22 @@ internal sealed class FakeHotkeys : IGlobalHotkeyService
     public void Dispose() { }
 }
 
+internal sealed class FakeSystemOverride(string? gesture = null) : ISystemShortcutOverride
+{
+    public HotkeyGesture? OverriddenShortcut { get; private set; } = gesture is null ? null : HotkeyGesture.Parse(gesture);
+    public string Description => "The system is using this shortcut.";
+    public bool CanDisable { get; set; } = true;
+    public int DisableCalls { get; private set; }
+
+    public bool TryDisable()
+    {
+        DisableCalls++;
+        if (!CanDisable) return false;
+        OverriddenShortcut = null;
+        return true;
+    }
+}
+
 internal sealed class FakeAutoStart : IAutoStartService
 {
     public bool Enabled { get; set; }

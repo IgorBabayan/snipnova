@@ -83,11 +83,19 @@ public sealed class SystemTrayService : ISystemTrayService, IDisposable
 
         _icon = new TrayIcon { Icon = AppIcon.WindowIcon, ToolTipText = "Snipnova", Menu = menu };
         _icon.Clicked += (_, _) => controller.Capture(CaptureTrigger.Toolbar);
+
+        // A TrayIcon is only given a platform implementation once it belongs to the application's icon
+        // collection. One that is merely constructed and held never reaches the system tray on any platform.
+        TrayIcon.SetIcons(Avalonia.Application.Current!, new TrayIcons { _icon });
     }
 
     public void SetVisible(bool visible) => _icon.IsVisible = visible;
 
-    public void Dispose() => _icon.Dispose();
+    public void Dispose()
+    {
+        if (Avalonia.Application.Current is { } app) TrayIcon.SetIcons(app, new TrayIcons());
+        _icon.Dispose();
+    }
 }
 
 /// <summary>Connects triggers (shortcuts, tray, command line) to the capture coordinator and applies appearance settings.</summary>

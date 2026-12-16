@@ -26,13 +26,19 @@ public sealed class HotkeyManager : IDisposable
     private readonly IGlobalHotkeyService _service;
     private readonly ISettingsService _settings;
     private readonly IPlatformCapabilitiesService _capabilities;
+    private readonly ISystemShortcutOverride _systemOverride;
     private string _appliedSignature = "\0";
 
-    public HotkeyManager(IGlobalHotkeyService service, ISettingsService settings, IPlatformCapabilitiesService capabilities)
+    public HotkeyManager(
+        IGlobalHotkeyService service,
+        ISettingsService settings,
+        IPlatformCapabilitiesService capabilities,
+        ISystemShortcutOverride systemOverride)
     {
         _service = service;
         _settings = settings;
         _capabilities = capabilities;
+        _systemOverride = systemOverride;
         _service.Pressed += OnPressed;
         _settings.Changed += OnSettingsChanged;
     }
@@ -120,9 +126,16 @@ public sealed class HotkeyManager : IDisposable
                 continue;
             }
 
-            var status = _service.Register(binding.Trigger.ToString(), HotkeyGesture.Parse(binding.Gesture));
+            var gesture = HotkeyGesture.Parse(binding.Gesture);
+            var status = _service.Register(binding.Trigger.ToString(), gesture);
             result.Add(status switch
             {
+                // Registering can succeed while the system still swallows the key, so this is a conflict too.
+                HotkeyRegistrationStatus.Registered when _systemOverride.OverriddenShortcut == gesture => binding with
+                {
+                    State = HotkeyBindingState.Conflict,
+                    Message = _systemOverride.Description,
+                },
                 HotkeyRegistrationStatus.Registered => binding,
                 HotkeyRegistrationStatus.Conflict => binding with
                 {

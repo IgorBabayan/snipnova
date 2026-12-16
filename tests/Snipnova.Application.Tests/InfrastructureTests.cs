@@ -315,7 +315,9 @@ public class HotkeyManagerTests
     private readonly FakeSettings _settings = new();
     private readonly FakeCapabilities _capabilities = new(PlatformCapabilities.ForWindows());
 
-    private HotkeyManager Create() => new(_service, _settings, _capabilities);
+    private readonly FakeSystemOverride _systemOverride = new();
+
+    private HotkeyManager Create() => new(_service, _settings, _capabilities, _systemOverride);
 
     [Fact]
     public void Default_settings_register_only_the_toolbar_shortcut()
@@ -361,6 +363,32 @@ public class HotkeyManagerTests
         Assert.Equal(HotkeyBindingState.Unsupported, manager.Bindings[0].State);
         Assert.Contains("hyprland.conf", manager.Bindings[0].Message);
         Assert.Empty(_service.Registered);
+    }
+
+    [Fact]
+    public void A_shortcut_the_system_takes_for_itself_is_a_conflict_even_though_it_registered()
+    {
+        // Windows 11 opens Snipping Tool on Print Screen: RegisterHotKey succeeds but the key never arrives.
+        var manager = new HotkeyManager(_service, _settings, _capabilities, new FakeSystemOverride("PrintScreen"));
+        using var _ = manager;
+        manager.Apply();
+
+        var binding = manager.Bindings[0];
+        Assert.Equal(HotkeyBindingState.Conflict, binding.State);
+        Assert.Equal("The system is using this shortcut.", binding.Message);
+        Assert.NotNull(HotkeyManager.DescribeProblems(manager.Bindings));
+    }
+
+    [Fact]
+    public void Another_shortcut_is_unaffected_by_the_system_override()
+    {
+        _settings.Current.Shortcuts.OpenToolbar = "Ctrl+Shift+S";
+        var manager = new HotkeyManager(_service, _settings, _capabilities, new FakeSystemOverride("PrintScreen"));
+        using var _ = manager;
+        manager.Apply();
+
+        Assert.Equal(HotkeyBindingState.Active, manager.Bindings[0].State);
+        Assert.Null(HotkeyManager.DescribeProblems(manager.Bindings));
     }
 
     [Fact]
@@ -488,13 +516,14 @@ public class SettingsViewModelTests
     private readonly FakeShell _shell = new();
     private readonly FakeStorage _storage = new();
     private readonly FakeHotkeys _hotkeys = new();
+    private FakeSystemOverride _systemOverride = new();
 
     private SettingsViewModel Create(PlatformCapabilities? capabilities = null)
     {
         var caps = new FakeCapabilities(capabilities ?? PlatformCapabilities.ForWindows());
-        var manager = new HotkeyManager(_hotkeys, _settings, caps);
+        var manager = new HotkeyManager(_hotkeys, _settings, caps, _systemOverride);
         manager.Apply();
-        return new SettingsViewModel(_settings, caps, _autoStart, _dialogs, _shell, _storage, manager);
+        return new SettingsViewModel(_settings, caps, _autoStart, _dialogs, _shell, _storage, manager, _systemOverride);
     }
 
     [Fact]
@@ -589,6 +618,39 @@ public class SettingsViewModelTests
         Assert.False(vm.HotkeysSupported);
         Assert.False(vm.CanIncludeCursor);
         Assert.True(vm.HasCaptureGuidance);
+    }
+
+    [Fact]
+    public void A_system_shortcut_override_is_offered_for_repair_and_clears_the_conflict()
+    {
+        _systemOverride = new FakeSystemOverride("PrintScreen");
+        using var vm = Create();
+        Assert.True(vm.HasSystemOverride);
+        Assert.True(vm.Shortcuts[0].HasProblem);
+
+        vm.FixSystemOverrideCommand.Execute(null);
+        Assert.Equal(1, _systemOverride.DisableCalls);
+        Assert.False(vm.HasSystemOverride);
+        Assert.Contains("Done", vm.SystemOverrideStatus);
+        Assert.False(vm.Shortcuts[0].HasProblem);
+    }
+
+    [Fact]
+    public void A_system_override_that_cannot_be_changed_says_so_and_keeps_the_offer()
+    {
+        _systemOverride = new FakeSystemOverride("PrintScreen") { CanDisable = false };
+        using var vm = Create();
+
+        vm.FixSystemOverrideCommand.Execute(null);
+        Assert.True(vm.HasSystemOverride);
+        Assert.Contains("could not be changed", vm.SystemOverrideStatus);
+    }
+
+    [Fact]
+    public void No_repair_is_offered_when_nothing_competes_for_the_shortcut()
+    {
+        using var vm = Create();
+        Assert.False(vm.HasSystemOverride);
     }
 
     [Fact]
