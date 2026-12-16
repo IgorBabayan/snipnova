@@ -392,6 +392,30 @@ public class HotkeyManagerTests
     }
 
     [Fact]
+    public void What_the_platform_reported_is_kept_in_the_message()
+    {
+        _service.Taken.Add(HotkeyGesture.Parse("PrintScreen"));
+        using var manager = Create();
+        manager.Apply();
+        Assert.Contains("taken by another application", manager.Bindings[0].Message);
+    }
+
+    [Fact]
+    public void A_shortcut_that_arrives_is_recorded()
+    {
+        using var manager = Create();
+        manager.Apply();
+        Assert.Null(manager.LastReceived);
+
+        var observed = 0;
+        manager.Received += () => observed++;
+        _service.Press(nameof(CaptureTrigger.Toolbar));
+
+        Assert.Equal(1, observed);
+        Assert.Equal("Open capture toolbar", manager.LastReceived!.Value.Label);
+    }
+
+    [Fact]
     public void Pressing_a_registered_shortcut_raises_the_matching_trigger()
     {
         _settings.Current.Shortcuts.Fullscreen = "Ctrl+F12";
@@ -644,6 +668,35 @@ public class SettingsViewModelTests
         vm.FixSystemOverrideCommand.Execute(null);
         Assert.True(vm.HasSystemOverride);
         Assert.Contains("could not be changed", vm.SystemOverrideStatus);
+    }
+
+    [Fact]
+    public void Diagnostics_say_what_the_session_can_do_and_what_has_arrived()
+    {
+        using var vm = Create();
+        Assert.Contains("Windows", vm.ShortcutDiagnostics);
+        Assert.Contains("global shortcuts supported", vm.ShortcutDiagnostics);
+        Assert.Contains("No shortcut has reached Snipnova yet", vm.LastReceived);
+
+        _hotkeys.Press(nameof(CaptureTrigger.Toolbar));
+        Assert.Contains("Open capture toolbar", vm.LastReceived);
+    }
+
+    [Fact]
+    public void Showing_state_never_writes_settings()
+    {
+        using var vm = Create();
+        var before = _settings.SaveCount;
+        _hotkeys.Press(nameof(CaptureTrigger.Toolbar));
+        vm.SelectedSection = 1;
+        Assert.Equal(before, _settings.SaveCount);
+    }
+
+    [Fact]
+    public void Diagnostics_name_a_session_without_global_shortcuts()
+    {
+        using var vm = Create(PlatformCapabilities.ForLinux(new LinuxSession(LinuxSessionType.Wayland, LinuxDesktop.Kde)));
+        Assert.Contains("global shortcuts not available", vm.ShortcutDiagnostics);
     }
 
     [Fact]

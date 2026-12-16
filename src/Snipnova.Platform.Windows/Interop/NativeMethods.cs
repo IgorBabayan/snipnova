@@ -80,6 +80,8 @@ internal static unsafe partial class NativeMethods
     public const uint WM_HOTKEY = 0x0312;
     public const uint WM_APP = 0x8000;
     public const uint WM_QUIT = 0x0012;
+    public const uint WM_SETTINGCHANGE = 0x001A;
+    public const nint HWND_BROADCAST = 0xFFFF;
     public const int GCLP_HICON = -14;
     public const uint SMTO_ABORTIFHUNG = 2;
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -139,4 +141,6 @@ internal static unsafe partial class NativeMethods
     public static partial bool PeekMessage(out MSG msg, nint hwnd, uint min, uint max, uint remove);
     [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW")] [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool PostThreadMessage(uint threadId, uint msg, nuint wParam, nint lParam);
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint SendMessageTimeoutText(nint hwnd, uint msg, nuint wParam, string lParam, uint flags, uint timeout, out nint result);
 }

@@ -31,9 +31,10 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
 
     public event Action<string>? Pressed;
 
-    public HotkeyRegistrationStatus Register(string id, HotkeyGesture gesture)
+    public HotkeyRegistration Register(string id, HotkeyGesture gesture)
     {
-        if (gesture.IsEmpty || !TryGetVirtualKey(gesture.Key, out var vk)) return HotkeyRegistrationStatus.Invalid;
+        if (gesture.IsEmpty || !TryGetVirtualKey(gesture.Key, out var vk))
+            return new HotkeyRegistration(HotkeyRegistrationStatus.Invalid, "Windows has no virtual key for this shortcut.");
 
         uint modifiers = MOD_NOREPEAT;
         if (gesture.Modifiers.HasFlag(HotkeyModifiers.Alt)) modifiers |= 1;
@@ -47,12 +48,13 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
             if (RegisterHotKey(0, nativeId, modifiers, vk))
             {
                 _ids[nativeId] = id;
-                return HotkeyRegistrationStatus.Registered;
+                return HotkeyRegistration.Registered;
             }
 
-            return Marshal.GetLastPInvokeError() == ERROR_HOTKEY_ALREADY_REGISTERED
-                ? HotkeyRegistrationStatus.Conflict
-                : HotkeyRegistrationStatus.Invalid;
+            var error = Marshal.GetLastPInvokeError();
+            return error == ERROR_HOTKEY_ALREADY_REGISTERED
+                ? new HotkeyRegistration(HotkeyRegistrationStatus.Conflict, "RegisterHotKey reported that the shortcut is already taken (error 1409).")
+                : new HotkeyRegistration(HotkeyRegistrationStatus.Invalid, $"RegisterHotKey failed with Windows error {error}.");
         });
     }
 
@@ -60,7 +62,7 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
     {
         foreach (var nativeId in _ids.Keys) UnregisterHotKey(0, nativeId);
         _ids.Clear();
-        return HotkeyRegistrationStatus.Registered;
+        return HotkeyRegistration.Registered;
     });
 
     public void Dispose()
@@ -122,19 +124,20 @@ public sealed class WindowsHotkeyService : IGlobalHotkeyService
         return vk != 0;
     }
 
-    private HotkeyRegistrationStatus Invoke(Func<HotkeyRegistrationStatus> action)
+    private HotkeyRegistration Invoke(Func<HotkeyRegistration> action)
     {
-        if (_disposed) return HotkeyRegistrationStatus.Unsupported;
+        if (_disposed) return new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut service has been shut down.");
         if (GetCurrentThreadId() == _threadId) return action();
 
-        var result = HotkeyRegistrationStatus.Unsupported;
+        var result = new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut thread did not answer.");
         using var done = new ManualResetEventSlim();
         _work.Enqueue(() =>
         {
             try { result = action(); }
             finally { done.Set(); }
         });
-        if (!PostThreadMessage(_threadId, WM_APP, 0, 0)) return HotkeyRegistrationStatus.Unsupported;
+        if (!PostThreadMessage(_threadId, WM_APP, 0, 0))
+            return new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut thread could not be reached.");
         done.Wait(2000);
         return result;
     }

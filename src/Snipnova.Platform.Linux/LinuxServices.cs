@@ -54,7 +54,8 @@ internal sealed class UnavailableWindowService : IWindowEnumerationService, IWin
 internal sealed class UnavailableHotkeyService : IGlobalHotkeyService
 {
     public event Action<string>? Pressed { add { } remove { } }
-    public HotkeyRegistrationStatus Register(string id, HotkeyGesture gesture) => HotkeyRegistrationStatus.Unsupported;
+    public HotkeyRegistration Register(string id, HotkeyGesture gesture) =>
+        new(HotkeyRegistrationStatus.Unsupported, "This session does not let applications register global shortcuts.");
     public void UnregisterAll() { }
     public void Dispose() { }
 }

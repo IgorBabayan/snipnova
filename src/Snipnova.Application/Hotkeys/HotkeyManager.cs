@@ -127,7 +127,9 @@ public sealed class HotkeyManager : IDisposable
             }
 
             var gesture = HotkeyGesture.Parse(binding.Gesture);
-            var status = _service.Register(binding.Trigger.ToString(), gesture);
+            var registration = _service.Register(binding.Trigger.ToString(), gesture);
+            var status = registration.Status;
+            var diagnostic = registration.Diagnostic;
             result.Add(status switch
             {
                 // Registering can succeed while the system still swallows the key, so this is a conflict too.
@@ -140,10 +142,18 @@ public sealed class HotkeyManager : IDisposable
                 HotkeyRegistrationStatus.Conflict => binding with
                 {
                     State = HotkeyBindingState.Conflict,
-                    Message = $"{binding.Gesture} is already used by the system or another application. {caps.HotkeyGuidance}",
+                    Message = Join($"{binding.Gesture} is already used by the system or another application.", diagnostic, caps.HotkeyGuidance),
                 },
-                HotkeyRegistrationStatus.Unsupported => binding with { State = HotkeyBindingState.Unsupported, Message = caps.HotkeyGuidance },
-                _ => binding with { State = HotkeyBindingState.Invalid, Message = "This key cannot be used as a global shortcut here." },
+                HotkeyRegistrationStatus.Unsupported => binding with
+                {
+                    State = HotkeyBindingState.Unsupported,
+                    Message = Join(diagnostic, caps.HotkeyGuidance),
+                },
+                _ => binding with
+                {
+                    State = HotkeyBindingState.Invalid,
+                    Message = Join("This key cannot be used as a global shortcut here.", diagnostic),
+                },
             });
         }
 
@@ -158,9 +168,21 @@ public sealed class HotkeyManager : IDisposable
         _service.UnregisterAll();
     }
 
+    private static string Join(params string[] parts) => string.Join(' ', parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+
+    /// <summary>The last shortcut that actually reached Snipnova, for telling "never arrives" from "arrives but fails".</summary>
+    public (string Label, DateTimeOffset At)? LastReceived { get; private set; }
+
+    /// <summary>Raised on a background thread whenever a shortcut arrives.</summary>
+    public event Action? Received;
+
     private void OnPressed(string id)
     {
-        if (Enum.TryParse<CaptureTrigger>(id, out var trigger)) Triggered?.Invoke(trigger);
+        if (!Enum.TryParse<CaptureTrigger>(id, out var trigger)) return;
+        var label = Bindings.FirstOrDefault(b => b.Trigger == trigger)?.Label ?? trigger.ToString();
+        LastReceived = (label, DateTimeOffset.Now);
+        Received?.Invoke();
+        Triggered?.Invoke(trigger);
     }
 
     private void OnSettingsChanged(AppSettings settings)

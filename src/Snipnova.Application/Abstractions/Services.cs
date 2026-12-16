@@ -39,11 +39,20 @@ public enum HotkeyRegistrationStatus
     Invalid,
 }
 
+/// <summary>
+/// The outcome of registering one shortcut. <see cref="Diagnostic"/> carries what the platform reported,
+/// so a refusal can be shown to the user instead of being reduced to "it did not work".
+/// </summary>
+public readonly record struct HotkeyRegistration(HotkeyRegistrationStatus Status, string Diagnostic = "")
+{
+    public static readonly HotkeyRegistration Registered = new(HotkeyRegistrationStatus.Registered);
+}
+
 public interface IGlobalHotkeyService : IDisposable
 {
     /// <summary>Raised on a background thread with the id passed to <see cref="Register"/>.</summary>
     event Action<string>? Pressed;
-    HotkeyRegistrationStatus Register(string id, HotkeyGesture gesture);
+    HotkeyRegistration Register(string id, HotkeyGesture gesture);
     void UnregisterAll();
 }
 

@@ -33,9 +33,10 @@ public sealed unsafe class X11HotkeyService : IGlobalHotkeyService
 
     public event Action<string>? Pressed;
 
-    public HotkeyRegistrationStatus Register(string id, HotkeyGesture gesture)
+    public HotkeyRegistration Register(string id, HotkeyGesture gesture)
     {
-        if (gesture.IsEmpty || ToKeysymName(gesture.Key) is not { } name) return HotkeyRegistrationStatus.Invalid;
+        if (gesture.IsEmpty || ToKeysymName(gesture.Key) is not { } name)
+            return new HotkeyRegistration(HotkeyRegistrationStatus.Invalid, "X11 has no keysym for this shortcut.");
 
         uint modifiers = 0;
         if (gesture.Modifiers.HasFlag(HotkeyModifiers.Control)) modifiers |= ControlMask;
@@ -45,10 +46,10 @@ public sealed unsafe class X11HotkeyService : IGlobalHotkeyService
 
         lock (_gate)
         {
-            if (_stopping) return HotkeyRegistrationStatus.Unsupported;
+            if (_stopping) return new HotkeyRegistration(HotkeyRegistrationStatus.Unsupported, "The shortcut service has been shut down.");
             var keysym = XStringToKeysym(name);
             int keycode = keysym == 0 ? 0 : XKeysymToKeycode(_display, keysym);
-            if (keycode == 0) return HotkeyRegistrationStatus.Invalid;
+            if (keycode == 0) return new HotkeyRegistration(HotkeyRegistrationStatus.Invalid, $"The X server has no key code for {name}.");
 
             ResetError();
             // Caps Lock and Num Lock are modifiers to X; grab every combination so they do not disable the shortcut.
@@ -60,11 +61,11 @@ public sealed unsafe class X11HotkeyService : IGlobalHotkeyService
                 foreach (var variant in LockVariants) XUngrabKey(_display, keycode, modifiers | variant, _root);
                 XSync(_display, 0);
                 TakeError();
-                return HotkeyRegistrationStatus.Conflict;
+                return new HotkeyRegistration(HotkeyRegistrationStatus.Conflict, "XGrabKey was refused: another X11 client already holds this key.");
             }
 
             _grabs.Add((keycode, modifiers, id));
-            return HotkeyRegistrationStatus.Registered;
+            return HotkeyRegistration.Registered;
         }
     }
 

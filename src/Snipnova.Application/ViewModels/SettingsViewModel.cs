@@ -7,6 +7,7 @@ using Snipnova.Application.Hotkeys;
 using Snipnova.Core.Capture;
 using Snipnova.Core.Imaging;
 using Snipnova.Core.Input;
+using Snipnova.Core.Platform;
 using Snipnova.Core.Settings;
 using Snipnova.Core.Storage;
 
@@ -78,11 +79,21 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             ? hotkeys.Bindings.Select(b => new ShortcutItemViewModel(b, OnShortcutChanged)).ToArray()
             : HotkeyManager.Validate(settings.Current.Shortcuts).Select(b => new ShortcutItemViewModel(b, OnShortcutChanged)).ToArray();
         hotkeys.BindingsChanged += OnBindingsChanged;
+        hotkeys.Received += OnHotkeyReceived;
+        ShortcutDiagnostics = BuildDiagnostics(caps, systemOverride);
+        UpdateLastReceived();
         _hasSystemOverride = systemOverride.OverriddenShortcut is not null;
         SystemOverrideDescription = systemOverride.Description;
 
         Load();
     }
+
+    /// <summary>Properties that show state rather than hold a setting: changing them must not write settings.</summary>
+    private static readonly string[] ViewOnlyProperties =
+    [
+        nameof(SelectedSection), nameof(IsLossyFormat), nameof(FilenamePreview),
+        nameof(LastReceived), nameof(HasSystemOverride), nameof(SystemOverrideStatus),
+    ];
 
     public string[] Sections { get; } = ["General", "Shortcuts", "Output", "Capture", "Appearance", "About"];
     public CaptureMode[] CaptureModes { get; }
@@ -103,6 +114,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     /// <summary>A system setting is taking one of the shortcuts for itself and Snipnova can turn it off.</summary>
     public string SystemOverrideDescription { get; }
+
+    /// <summary>What this session can do with global shortcuts, for diagnosing a shortcut that does nothing.</summary>
+    public string ShortcutDiagnostics { get; }
     public string Version { get; } =
         typeof(SettingsViewModel).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
     public string License => "MIT License · Copyright © 2026 Igor Babayan";
@@ -110,6 +124,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private int _selectedSection;
     [ObservableProperty] private bool _hasSystemOverride;
+    [ObservableProperty] private string _lastReceived = "";
     [ObservableProperty] private string _systemOverrideStatus = "";
 
     // General
@@ -189,12 +204,37 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand] private void OpenRepository() => _shell.OpenUrl(RepositoryUrl);
     [RelayCommand] private void ReportIssue() => _shell.OpenUrl(RepositoryUrl + "/issues/new");
 
-    public void Dispose() => _hotkeys.BindingsChanged -= OnBindingsChanged;
+    public void Dispose()
+    {
+        _hotkeys.BindingsChanged -= OnBindingsChanged;
+        _hotkeys.Received -= OnHotkeyReceived;
+    }
+
+    private static string BuildDiagnostics(PlatformCapabilities capabilities, ISystemShortcutOverride systemOverride)
+    {
+        var parts = new List<string>(3)
+        {
+            capabilities.Platform,
+            capabilities.GlobalHotkeys ? "global shortcuts supported" : "global shortcuts not available",
+        };
+        if (systemOverride.OverriddenShortcut is { } taken) parts.Add($"the system is taking {taken}");
+        return string.Join(" · ", parts);
+    }
+
+    private void OnHotkeyReceived()
+    {
+        if (_context is not null && SynchronizationContext.Current != _context) _context.Post(_ => UpdateLastReceived(), null);
+        else UpdateLastReceived();
+    }
+
+    private void UpdateLastReceived() => LastReceived = _hotkeys.LastReceived is { } received
+        ? $"Last shortcut received: {received.Label} at {received.At:HH:mm:ss}"
+        : "No shortcut has reached Snipnova yet. Press one now to test it.";
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
-        if (_loading || e.PropertyName is nameof(SelectedSection) or nameof(IsLossyFormat) or nameof(FilenamePreview)) return;
+        if (_loading || e.PropertyName is null || Array.IndexOf(ViewOnlyProperties, e.PropertyName) >= 0) return;
 
         if (e.PropertyName is nameof(CopyToClipboard) && !CopyToClipboard && !SaveToFile) { SaveToFile = true; return; }
         if (e.PropertyName is nameof(SaveToFile) && !SaveToFile && !CopyToClipboard) { CopyToClipboard = true; return; }

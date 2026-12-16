@@ -157,11 +157,11 @@ internal sealed class FakeHotkeys : IGlobalHotkeyService
     public int UnregisterCalls { get; private set; }
     public event Action<string>? Pressed;
 
-    public HotkeyRegistrationStatus Register(string id, HotkeyGesture gesture)
+    public HotkeyRegistration Register(string id, HotkeyGesture gesture)
     {
-        if (Taken.Contains(gesture)) return HotkeyRegistrationStatus.Conflict;
+        if (Taken.Contains(gesture)) return new HotkeyRegistration(HotkeyRegistrationStatus.Conflict, "taken by another application");
         Registered[id] = gesture;
-        return HotkeyRegistrationStatus.Registered;
+        return HotkeyRegistration.Registered;
     }
 
     public void UnregisterAll()

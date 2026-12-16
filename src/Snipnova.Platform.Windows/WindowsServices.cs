@@ -48,6 +48,11 @@ public sealed class WindowsPrintScreenOverride : ISystemShortcutOverride
         {
             using var key = Registry.CurrentUser.CreateSubKey(KeyboardKey);
             key.SetValue(ValueName, 0, RegistryValueKind.DWord);
+            // Ask the shell to re-read the keyboard settings. Windows may still only release the key after the
+            // next sign-in, which is why the user is told so rather than promised an immediate result.
+            Interop.NativeMethods.SendMessageTimeoutText(
+                Interop.NativeMethods.HWND_BROADCAST, Interop.NativeMethods.WM_SETTINGCHANGE, 0, "Control Panel\\Keyboard",
+                Interop.NativeMethods.SMTO_ABORTIFHUNG, 1000, out _);
             return true;
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
