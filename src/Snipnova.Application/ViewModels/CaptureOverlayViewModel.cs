@@ -154,7 +154,17 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
     /// Copies the selection, the hovered window or the hovered display depending on the mode; returns false
     /// when there is nothing to copy yet.
     /// </summary>
-    public bool CopySelection()
+    public bool CopySelection() => CompleteOneOff(copy: true, saveAs: false, "Ctrl+C to copy");
+
+    /// <summary>
+    /// Ctrl+S and Ctrl+Shift+S: finishes the capture with a file as its only target, whatever the toolbar toggles
+    /// say. Ctrl+S saves the way the output settings describe; <paramref name="saveAs"/> always asks where to
+    /// save. Takes the same area as <see cref="CopySelection"/> and returns false when there is none yet.
+    /// </summary>
+    public bool SaveSelection(bool saveAs = false) =>
+        CompleteOneOff(copy: false, saveAs, saveAs ? "Ctrl+Shift+S to save" : "Ctrl+S to save");
+
+    private bool CompleteOneOff(bool copy, bool saveAs, string action)
     {
         ScreenRect rect;
         WindowInfo? window = null;
@@ -172,12 +182,12 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
                 rect = Highlight.IsEmpty ? ToolbarMonitor.FrameRect : Highlight;
                 break;
             default:
-                Hint = Mode == CaptureMode.Rectangle ? "Select an area first, then press Ctrl+C to copy it" : "Point at a window, then press Ctrl+C to copy it";
+                Hint = Mode == CaptureMode.Rectangle ? $"Select an area first, then press {action} it" : $"Point at a window, then press {action} it";
                 return false;
         }
 
         if (rect.IsEmpty) return false;
-        Complete(new CaptureSelection(Mode, rect, window, CopyToClipboard: true, SaveToFile: false, RememberOutput: false));
+        Complete(new CaptureSelection(Mode, rect, window, CopyToClipboard: copy, SaveToFile: !copy, RememberOutput: false, SaveAs: saveAs));
         return true;
     }
 
@@ -319,7 +329,7 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
 
     private void UpdateHint() => Hint = Mode switch
     {
-        CaptureMode.Rectangle when Editor.HasSelection => "Enter or double-click to capture · Ctrl+C to copy · drag to adjust · Esc to cancel",
+        CaptureMode.Rectangle when Editor.HasSelection => "Enter or double-click to capture · Ctrl+C to copy · Ctrl+S to save · drag to adjust · Esc to cancel",
         CaptureMode.Rectangle => "Drag to select an area · Esc to cancel",
         CaptureMode.Application => "Click a window to capture it · Esc to cancel",
         CaptureMode.Fullscreen => HasMultipleMonitors ? "Click a display to capture it · Esc to cancel" : "Click to capture the display · Esc to cancel",

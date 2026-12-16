@@ -201,6 +201,15 @@ public sealed unsafe class WindowsHotkeyService : IGlobalHotkeyService
             if (!owner._printScreenDown)
             {
                 owner._printScreenDown = true;
+                // With Print Screen swallowed, Alt or Win would look as if it had been pressed on its own, and
+                // releasing it would open the window menu or the Start menu. An unassigned key in between
+                // prevents that.
+                if ((modifiers & (1 | 8)) != 0)
+                {
+                    SendKeyEvent(VK_MENU_MASK, 0, 0, 0);
+                    SendKeyEvent(VK_MENU_MASK, 0, KEYEVENTF_KEYUP, 0);
+                }
+
                 owner.Pressed?.Invoke(id);
             }
 

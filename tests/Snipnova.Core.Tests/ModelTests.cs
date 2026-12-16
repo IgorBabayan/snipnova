@@ -136,6 +136,11 @@ public class AppSettingsTests
     {
         var s = new AppSettings();
         Assert.Equal("PrintScreen", s.Shortcuts.OpenToolbar);
+        Assert.Equal("Shift+PrintScreen", s.Shortcuts.Rectangle);
+        Assert.Equal("Alt+PrintScreen", s.Shortcuts.ActiveWindow);
+        Assert.Equal("Ctrl+PrintScreen", s.Shortcuts.Application);
+        Assert.Equal("Ctrl+Shift+PrintScreen", s.Shortcuts.Fullscreen);
+        Assert.Equal(AppSettings.CurrentSchemaVersion, s.SchemaVersion);
         Assert.Equal(CaptureMode.Rectangle, s.General.DefaultMode);
         Assert.True(s.Output.CopyToClipboard);
         Assert.False(s.Output.SaveToFile);
@@ -143,6 +148,47 @@ public class AppSettingsTests
         Assert.Equal("Screenshot_yyyy-MM-dd_HH-mm-ss", s.Output.FilenamePattern);
         Assert.Null(s.Output.Directory);
         Assert.Equal(0, s.Capture.DelaySeconds);
+    }
+
+    [Theory]
+    [InlineData("PrtSc", HotkeyModifiers.None)]
+    [InlineData("Shift+PrtSc", HotkeyModifiers.Shift)]
+    [InlineData("Alt + PrtSc", HotkeyModifiers.Alt)]
+    [InlineData("Ctrl+PrtSc", HotkeyModifiers.Control)]
+    [InlineData("Ctrl + Shift + PrtSc", HotkeyModifiers.Control | HotkeyModifiers.Shift)]
+    public void Default_shortcuts_are_distinct_print_screen_gestures(string text, HotkeyModifiers modifiers)
+    {
+        var s = new ShortcutSettings();
+        string[] defaults = [s.OpenToolbar, s.Rectangle, s.ActiveWindow, s.Application, s.Fullscreen];
+        Assert.Equal(defaults.Length, defaults.Select(HotkeyGesture.Parse).Distinct().Count());
+        Assert.Contains(new HotkeyGesture(modifiers, "PrintScreen"), defaults.Select(HotkeyGesture.Parse));
+        Assert.Equal(new HotkeyGesture(modifiers, "PrintScreen"), HotkeyGesture.Parse(text));
+    }
+
+    [Fact]
+    public void Older_settings_adopt_the_default_mode_shortcuts_without_overriding_the_user()
+    {
+        var s = new AppSettings
+        {
+            SchemaVersion = 1,
+            // The toolbar already uses what would become the rectangle default.
+            Shortcuts = { OpenToolbar = "shift+prtsc", Rectangle = "", ActiveWindow = "F9", Application = "", Fullscreen = null! },
+        }.Normalize();
+
+        Assert.Equal(AppSettings.CurrentSchemaVersion, s.SchemaVersion);
+        Assert.Equal("shift+prtsc", s.Shortcuts.OpenToolbar);
+        Assert.Equal("", s.Shortcuts.Rectangle);
+        Assert.Equal("F9", s.Shortcuts.ActiveWindow);
+        Assert.Equal("Ctrl+PrintScreen", s.Shortcuts.Application);
+        Assert.Equal("Ctrl+Shift+PrintScreen", s.Shortcuts.Fullscreen);
+    }
+
+    [Fact]
+    public void Current_settings_keep_cleared_shortcuts_cleared()
+    {
+        var s = new AppSettings { Shortcuts = { Rectangle = "", Fullscreen = "" } }.Normalize();
+        Assert.Equal("", s.Shortcuts.Rectangle);
+        Assert.Equal("", s.Shortcuts.Fullscreen);
     }
 
     [Fact]

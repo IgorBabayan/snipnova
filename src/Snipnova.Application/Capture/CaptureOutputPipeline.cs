@@ -27,8 +27,9 @@ public sealed class CaptureOutputPipeline(
     IDialogService dialogs,
     TimeProvider time)
 {
+    /// <param name="saveAs">Ask where to save this screenshot even when the settings save without asking.</param>
     public async Task<CaptureOutputResult> ProcessAsync(
-        PixelBuffer image, bool copy, bool save, OutputSettings settings, CancellationToken cancellationToken)
+        PixelBuffer image, bool copy, bool save, OutputSettings settings, CancellationToken cancellationToken, bool saveAs = false)
     {
         if (!copy && !save) copy = true;
 
@@ -36,7 +37,7 @@ public sealed class CaptureOutputPipeline(
         var timestamp = time.GetLocalNow().DateTime;
 
         // Start saving first so encoding runs on the thread pool while the clipboard is being filled.
-        Task<string?>? saveTask = save ? SaveAsync(image, settings, timestamp, cancellationToken) : null;
+        Task<string?>? saveTask = save ? SaveAsync(image, settings, timestamp, saveAs, cancellationToken) : null;
 
         var copied = false;
         if (copy)
@@ -68,9 +69,10 @@ public sealed class CaptureOutputPipeline(
         return new CaptureOutputResult(copied, savedPath, errors);
     }
 
-    private async Task<string?> SaveAsync(PixelBuffer image, OutputSettings settings, DateTime timestamp, CancellationToken cancellationToken)
+    private async Task<string?> SaveAsync(
+        PixelBuffer image, OutputSettings settings, DateTime timestamp, bool saveAs, CancellationToken cancellationToken)
     {
-        if (!settings.AskWhereToSave)
+        if (!saveAs && !settings.AskWhereToSave)
             return await storage.SaveAsync(image, settings, timestamp, cancellationToken).ConfigureAwait(false);
 
         var suggested = FilenamePattern.FormatWithExtension(settings.FilenamePattern, timestamp, settings.Format);

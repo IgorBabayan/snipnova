@@ -1,5 +1,6 @@
 using Snipnova.Core.Capture;
 using Snipnova.Core.Imaging;
+using Snipnova.Core.Input;
 using Snipnova.Core.Storage;
 
 namespace Snipnova.Core.Settings;
@@ -31,10 +32,10 @@ public sealed class GeneralSettings
 public sealed class ShortcutSettings
 {
     public string OpenToolbar { get; set; } = "PrintScreen";
-    public string Rectangle { get; set; } = "";
-    public string ActiveWindow { get; set; } = "";
-    public string Application { get; set; } = "";
-    public string Fullscreen { get; set; } = "";
+    public string Rectangle { get; set; } = "Shift+PrintScreen";
+    public string ActiveWindow { get; set; } = "Alt+PrintScreen";
+    public string Application { get; set; } = "Ctrl+PrintScreen";
+    public string Fullscreen { get; set; } = "Ctrl+Shift+PrintScreen";
 }
 
 public sealed class OutputSettings
@@ -73,7 +74,10 @@ public sealed class AppearanceSettings
 
 public sealed class AppSettings
 {
-    public int SchemaVersion { get; set; } = 1;
+    /// <summary>Version 2 gave the four capture modes their own default shortcuts.</summary>
+    public const int CurrentSchemaVersion = 2;
+
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public GeneralSettings General { get; set; } = new();
     public ShortcutSettings Shortcuts { get; set; } = new();
     public OutputSettings Output { get; set; } = new();
@@ -97,6 +101,8 @@ public sealed class AppSettings
         Shortcuts.ActiveWindow ??= "";
         Shortcuts.Application ??= "";
         Shortcuts.Fullscreen ??= "";
+        if (SchemaVersion < 2) AdoptDefaultModeShortcuts();
+        if (SchemaVersion < CurrentSchemaVersion) SchemaVersion = CurrentSchemaVersion;
 
         if (!Enum.IsDefined(Output.Format)) Output.Format = ImageFormat.Png;
         Output.Quality = Math.Clamp(Output.Quality, 1, 100);
@@ -115,6 +121,32 @@ public sealed class AppSettings
     }
 
     public CaptureMode InitialMode => General.RememberLastMode ? General.LastMode : General.DefaultMode;
+
+    /// <summary>
+    /// Settings written before the capture modes had default shortcuts stored them as empty. Those take the
+    /// new defaults once; a shortcut the user assigned is kept, and a default that is already in use is skipped.
+    /// </summary>
+    private void AdoptDefaultModeShortcuts()
+    {
+        var defaults = new ShortcutSettings();
+        Shortcuts.Rectangle = AdoptDefault(Shortcuts.Rectangle, defaults.Rectangle);
+        Shortcuts.ActiveWindow = AdoptDefault(Shortcuts.ActiveWindow, defaults.ActiveWindow);
+        Shortcuts.Application = AdoptDefault(Shortcuts.Application, defaults.Application);
+        Shortcuts.Fullscreen = AdoptDefault(Shortcuts.Fullscreen, defaults.Fullscreen);
+    }
+
+    private string AdoptDefault(string current, string fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(current)) return current;
+        var wanted = HotkeyGesture.Parse(fallback);
+        return IsUsed(Shortcuts.OpenToolbar, wanted) || IsUsed(Shortcuts.Rectangle, wanted) || IsUsed(Shortcuts.ActiveWindow, wanted)
+            || IsUsed(Shortcuts.Application, wanted) || IsUsed(Shortcuts.Fullscreen, wanted)
+            ? current
+            : fallback;
+    }
+
+    private static bool IsUsed(string configured, HotkeyGesture wanted) =>
+        HotkeyGesture.TryParse(configured, out var gesture) && gesture == wanted;
 
     private static bool IsHexColor(string? value)
     {

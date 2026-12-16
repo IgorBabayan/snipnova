@@ -251,6 +251,28 @@ public class SettingsPersistenceTests
     }
 
     [Fact]
+    public void Settings_saved_before_the_mode_shortcuts_had_defaults_take_them_once()
+    {
+        var old = SettingsSerializer.Deserialize("""
+            {
+              "schemaVersion": 1,
+              "shortcuts": { "openToolbar": "PrintScreen", "rectangle": "", "activeWindow": "Ctrl+Alt+W", "application": "", "fullscreen": "" }
+            }
+            """);
+        Assert.Equal(AppSettings.CurrentSchemaVersion, old.SchemaVersion);
+        Assert.Equal("Shift+PrintScreen", old.Shortcuts.Rectangle);
+        Assert.Equal("Ctrl+Alt+W", old.Shortcuts.ActiveWindow);
+        Assert.Equal("Ctrl+PrintScreen", old.Shortcuts.Application);
+        Assert.Equal("Ctrl+Shift+PrintScreen", old.Shortcuts.Fullscreen);
+
+        // Once on the current version, a shortcut the user cleared stays cleared.
+        old.Shortcuts.Rectangle = "";
+        var reloaded = SettingsSerializer.Deserialize(SettingsSerializer.Serialize(old));
+        Assert.Equal("", reloaded.Shortcuts.Rectangle);
+        Assert.Equal("Ctrl+PrintScreen", reloaded.Shortcuts.Application);
+    }
+
+    [Fact]
     public void Partial_and_hand_edited_files_are_completed_and_repaired()
     {
         var settings = SettingsSerializer.Deserialize("""
@@ -320,14 +342,42 @@ public class HotkeyManagerTests
     private HotkeyManager Create() => new(_service, _settings, _capabilities, _systemOverride);
 
     [Fact]
-    public void Default_settings_register_only_the_toolbar_shortcut()
+    public void Default_settings_register_a_shortcut_for_the_toolbar_and_every_capture_mode()
     {
         using var manager = Create();
         manager.Apply();
         Assert.Equal(HotkeyGesture.Parse("PrintScreen"), _service.Registered[nameof(CaptureTrigger.Toolbar)]);
+        Assert.Equal(HotkeyGesture.Parse("Shift+PrintScreen"), _service.Registered[nameof(CaptureTrigger.Rectangle)]);
+        Assert.Equal(HotkeyGesture.Parse("Alt+PrintScreen"), _service.Registered[nameof(CaptureTrigger.ActiveWindow)]);
+        Assert.Equal(HotkeyGesture.Parse("Ctrl+PrintScreen"), _service.Registered[nameof(CaptureTrigger.Application)]);
+        Assert.Equal(HotkeyGesture.Parse("Ctrl+Shift+PrintScreen"), _service.Registered[nameof(CaptureTrigger.Fullscreen)]);
+        Assert.Equal(5, _service.Registered.Count);
+        Assert.All(manager.Bindings, b => Assert.Equal(HotkeyBindingState.Active, b.State));
+    }
+
+    [Fact]
+    public void Cleared_shortcuts_stay_unassigned()
+    {
+        _settings.Current.Shortcuts = new ShortcutSettings { Rectangle = "", ActiveWindow = "", Application = "", Fullscreen = "" };
+        using var manager = Create();
+        manager.Apply();
         Assert.Single(_service.Registered);
-        Assert.Equal(HotkeyBindingState.Active, manager.Bindings[0].State);
         Assert.All(manager.Bindings.Skip(1), b => Assert.Equal(HotkeyBindingState.Unassigned, b.State));
+    }
+
+    [Theory]
+    [InlineData(CaptureTrigger.Rectangle)]
+    [InlineData(CaptureTrigger.ActiveWindow)]
+    [InlineData(CaptureTrigger.Application)]
+    [InlineData(CaptureTrigger.Fullscreen)]
+    public void Each_default_mode_shortcut_raises_its_own_trigger(CaptureTrigger trigger)
+    {
+        using var manager = Create();
+        manager.Apply();
+        var received = new List<CaptureTrigger>();
+        manager.Triggered += received.Add;
+        _service.Press(trigger.ToString());
+        Assert.Equal([trigger], received);
     }
 
     [Fact]
@@ -351,7 +401,9 @@ public class HotkeyManagerTests
         Assert.Equal(HotkeyBindingState.Conflict, binding.State);
         Assert.Contains("already used", binding.Message);
         Assert.Contains("Snipping Tool", binding.Message);
-        Assert.Empty(_service.Registered);
+        // The other default shortcuts are separate key combinations and keep working.
+        Assert.DoesNotContain(nameof(CaptureTrigger.Toolbar), _service.Registered.Keys);
+        Assert.Equal(4, _service.Registered.Count);
     }
 
     [Fact]
@@ -631,7 +683,7 @@ public class SettingsViewModelTests
 
         toolbar.ClearCommand.Execute(null);
         Assert.Equal("", _settings.Current.Shortcuts.OpenToolbar);
-        Assert.Empty(_hotkeys.Registered);
+        Assert.DoesNotContain(nameof(CaptureTrigger.Toolbar), _hotkeys.Registered.Keys);
     }
 
     [Fact]
