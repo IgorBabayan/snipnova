@@ -83,6 +83,13 @@ check "the files are signed before the release"         "0" "$?"
 check "the release uploads the signatures too"          "1" "$(grep -c 'gh release create "\$TAG" dist/\* ' "$release")"
 check "both steps get the signing key"                  "2" "$(grep -c 'UPDATE_SIGNING_KEY: \${{ secrets.UPDATE_SIGNING_KEY }}$' "$release")"
 check "both steps get the public key"                   "2" "$(grep -c 'UPDATE_PUBLIC_KEY: \${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}$' "$release")"
+# --- .github/workflows: action runtimes ---
+# GitHub warns on every job that uses an action built for Node.js 20. These are the last majors that were:
+# checkout v4, setup-dotnet v4, upload-artifact v5 and download-artifact v6.
+workflows="$root/.github/workflows"
+check "the workflows use actions"                       "0" "$(cat "$workflows"/*.yml | grep -qE '^ +- uses: actions/'; echo $?)"
+check "no workflow uses a Node.js 20 action"            "0" "$(cat "$workflows"/*.yml | grep -cE 'uses: actions/(checkout@v[1-4]|setup-dotnet@v[1-4]|upload-artifact@v[1-5]|download-artifact@v[1-6])([^0-9]|$)')"
+
 # A .sig must never be taken for a package: App Launcher's patterns end at the package extension.
 [[ "Snipnova-0.1.5-linux-x64.tar.gz.sig" =~ ^Snipnova-.*-linux-(x64|arm64)\.tar\.gz$ ]]
 check "a signature is not taken for the archive"        "1" "$?"
