@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Snipnova.Application.Abstractions;
+using Snipnova.Application.Windows;
 using Snipnova.Core.Capture;
 using Snipnova.Core.Geometry;
 using Snipnova.Core.Imaging;
@@ -35,9 +36,43 @@ public sealed unsafe class WindowsWindowService : IWindowEnumerationService, IWi
         return hwnd == 0 ? null : Describe(hwnd, requireAppWindow: false);
     }
 
-    public void Activate(nint handle)
+    public void Activate(nint handle) => ForegroundActivator.Activate(handle, new ForegroundApi());
+
+    /// <summary>A struct, so activating a window allocates nothing.</summary>
+    private struct ForegroundApi : IForegroundWindowApi
     {
-        if (handle != 0) SetForegroundWindow(handle);
+        private uint _attachedTo;
+
+        public readonly bool TrySetForeground(nint window)
+        {
+            if (!SetForegroundWindow(window)) return false;
+            BringWindowToTop(window);
+            return true;
+        }
+
+        public readonly void SendNeutralInput()
+        {
+            // A mouse event that neither moves nor clicks: INPUT_MOUSE (0) with no flags set.
+            INPUT input = default;
+            SendInput(1, &input, sizeof(INPUT));
+        }
+
+        public bool AttachToForegroundThread(bool attach)
+        {
+            var self = GetCurrentThreadId();
+            if (!attach)
+            {
+                var attached = _attachedTo;
+                _attachedTo = 0;
+                return attached != 0 && AttachThreadInput(self, attached, false);
+            }
+
+            var foreground = NativeMethods.GetForegroundWindow();
+            var owner = foreground == 0 ? 0 : GetWindowThreadProcessId(foreground, out _);
+            if (owner == 0 || owner == self || !AttachThreadInput(self, owner, true)) return false;
+            _attachedTo = owner;
+            return true;
+        }
     }
 
     public ScreenPoint? GetCursorPosition() => GetCursorPos(out var p) ? new ScreenPoint(p.X, p.Y) : null;

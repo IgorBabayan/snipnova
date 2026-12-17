@@ -193,7 +193,7 @@ public sealed class CaptureOverlayService(IWindowEnumerationService windows) : I
                 if (monitor.FrameRect.IsEmpty) continue;
                 var bitmap = session.Frame.Pixels.ToBitmap(monitor.FrameRect);
                 bitmaps.Add(bitmap);
-                var window = new OverlayWindow(session, monitor, bitmap, IconFor);
+                var window = new OverlayWindow(session, monitor, bitmap, IconFor, windows.Activate);
                 // Closing a window by other means (Alt+F4, the window manager) cancels the session.
                 window.Closed += (_, _) => session.Cancel();
                 overlays.Add(window);

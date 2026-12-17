@@ -99,3 +99,110 @@ public class SingleWindowGateTests
         Assert.Single(_activated);
     }
 }
+
+public class ForegroundActivatorTests
+{
+    private const nint Overlay = 42;
+
+    /// <summary>A window system that hands out the foreground only after the given steps were taken.</summary>
+    private sealed class FakeForegroundApi(bool needsInput = false, bool needsAttach = false, bool canAttach = true) : IForegroundWindowApi
+    {
+        private bool _inputSent;
+        private bool _attached;
+
+        public List<string> Calls { get; } = [];
+        public nint Foreground { get; private set; }
+
+        public bool TrySetForeground(nint window)
+        {
+            Calls.Add("set");
+            if ((needsInput && !_inputSent) || (needsAttach && !_attached)) return false;
+            Foreground = window;
+            return true;
+        }
+
+        public void SendNeutralInput()
+        {
+            Calls.Add("input");
+            _inputSent = true;
+        }
+
+        public bool AttachToForegroundThread(bool attach)
+        {
+            Calls.Add(attach ? "attach" : "detach");
+            if (attach && !canAttach) return false;
+            _attached = attach;
+            return true;
+        }
+    }
+
+    [Fact]
+    public void A_window_the_system_accepts_right_away_costs_a_single_call()
+    {
+        // A shortcut that arrived as a hotkey message: this process already owns the last input event.
+        var api = new FakeForegroundApi();
+        Assert.True(ForegroundActivator.Activate(Overlay, api));
+        Assert.Equal(Overlay, api.Foreground);
+        Assert.Equal(["set"], api.Calls);
+    }
+
+    [Fact]
+    public void A_refused_window_takes_the_foreground_after_a_neutral_input_event()
+    {
+        // Print Screen is seen by a keyboard hook, which gives the process no right to the foreground.
+        var api = new FakeForegroundApi(needsInput: true);
+        Assert.True(ForegroundActivator.Activate(Overlay, api));
+        Assert.Equal(Overlay, api.Foreground);
+        Assert.Equal(["set", "input", "set"], api.Calls);
+    }
+
+    [Fact]
+    public void A_window_still_refused_is_activated_through_the_foreground_thread_and_detached_again()
+    {
+        var api = new FakeForegroundApi(needsInput: true, needsAttach: true);
+        Assert.True(ForegroundActivator.Activate(Overlay, api));
+        Assert.Equal(Overlay, api.Foreground);
+        Assert.Equal(["set", "input", "set", "attach", "set", "detach"], api.Calls);
+    }
+
+    [Fact]
+    public void Without_a_foreground_thread_to_join_the_attempt_ends_without_detaching()
+    {
+        var api = new FakeForegroundApi(needsAttach: true, canAttach: false);
+        Assert.False(ForegroundActivator.Activate(Overlay, api));
+        Assert.Equal(0, api.Foreground);
+        Assert.Equal(["set", "input", "set", "attach"], api.Calls);
+    }
+
+    [Fact]
+    public void No_window_means_no_calls()
+    {
+        var api = new FakeForegroundApi();
+        Assert.False(ForegroundActivator.Activate(0, api));
+        Assert.Empty(api.Calls);
+    }
+
+    private sealed class ThrowingForegroundApi : IForegroundWindowApi
+    {
+        private bool _attached;
+        public bool Detached { get; private set; }
+
+        public bool TrySetForeground(nint window) => _attached ? throw new InvalidOperationException("window is gone") : false;
+        public void SendNeutralInput() { }
+
+        public bool AttachToForegroundThread(bool attach)
+        {
+            if (!attach) Detached = true;
+            _attached = attach;
+            return true;
+        }
+    }
+
+    [Fact]
+    public void The_input_state_is_parted_again_even_when_activation_fails()
+    {
+        var api = new ThrowingForegroundApi();
+        Assert.Throws<InvalidOperationException>(() => ForegroundActivator.Activate(Overlay, api));
+        Assert.True(api.Detached);
+    }
+}

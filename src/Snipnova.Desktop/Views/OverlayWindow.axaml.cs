@@ -14,12 +14,14 @@ namespace Snipnova.Desktop.Views;
 public sealed partial class OverlayWindow : Window
 {
     private readonly CaptureOverlayViewModel _session = null!;
+    private readonly Action<nint>? _activate;
 
     public OverlayWindow() => InitializeComponent();
 
-    public OverlayWindow(CaptureOverlayViewModel session, OverlayMonitor monitor, Bitmap image, Func<nint, IImage?> iconProvider) : this()
+    public OverlayWindow(CaptureOverlayViewModel session, OverlayMonitor monitor, Bitmap image, Func<nint, IImage?> iconProvider, Action<nint>? activate = null) : this()
     {
         _session = session;
+        _activate = activate;
         DataContext = session;
 
         var bounds = monitor.Monitor.Bounds;
@@ -56,6 +58,10 @@ public sealed partial class OverlayWindow : Window
         Toolbar.RenderTransform = TransformOperations.Identity;
         if (ShowActivated)
         {
+            // Showing a window does not make it the foreground window when the capture was started by a key the
+            // system does not count as input to this process (Print Screen on Windows). The overlay would then
+            // be on screen without the keyboard, and Esc would go to the application underneath.
+            if (_activate is not null && TryGetPlatformHandle() is { } handle) _activate(handle.Handle);
             Activate();
             Focus();
         }
