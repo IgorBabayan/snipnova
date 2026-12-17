@@ -14,7 +14,11 @@ A modern, lightweight, open-source screenshot and annotation tool for Windows an
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square)](https://dotnet.microsoft.com/)
 [![Avalonia](https://img.shields.io/badge/Avalonia-12-8B5CF6?style=flat-square)](https://avaloniaui.net/)
 
-[**Download Snipnova**](https://github.com/IgorBabayan/snipnova/releases/latest) · [Features](#features) · [Screenshots](#screenshots) · [Shortcuts](#keyboard-shortcuts) · [Report a bug](https://github.com/IgorBabayan/snipnova/issues)
+[![Website](https://img.shields.io/badge/Official_Website-Snipnova-7C5CFF?style=for-the-badge)](https://igorbabayan.github.io/snipnova/)
+[![Download](https://img.shields.io/badge/Download-Snipnova-7C5CFF?style=for-the-badge&logo=github)](https://github.com/IgorBabayan/snipnova/releases/latest)
+[![GameDock](https://img.shields.io/badge/Download_via-GameDock-2563EB?style=for-the-badge)](https://github.com/IgorBabayan/game-dock/releases/latest)
+
+[Features](#features) · [Screenshots](#screenshots) · [Installation](#download-and-installation) · [Shortcuts](#keyboard-shortcuts) · [Report a bug](https://github.com/IgorBabayan/snipnova/issues)
 
 <img src="docs/screenshots/screenshot-editor.webp" alt="Snipnova interactive screenshot editor with floating annotation toolbar" width="900" />
 
@@ -120,7 +124,21 @@ Customize capture behavior, appearance, editor preferences, and keyboard shortcu
 
 ## Download and installation
 
-Download the appropriate package from the [latest GitHub release](https://github.com/IgorBabayan/snipnova/releases/latest).
+Visit the [official Snipnova website](https://igorbabayan.github.io/snipnova/) to explore features, screenshots, and download options.
+
+### Install via GameDock (recommended)
+
+[GameDock](https://github.com/IgorBabayan/game-dock) is an application launcher and manager that provides a convenient way to install, launch, and update supported applications, including Snipnova.
+
+1. Download and install [GameDock](https://github.com/IgorBabayan/game-dock/releases/latest).
+2. Open GameDock and find **Snipnova** in the application catalog.
+3. Install and launch Snipnova from GameDock.
+
+[![Download via GameDock](https://img.shields.io/badge/Download_via-GameDock-2563EB?style=for-the-badge)](https://github.com/IgorBabayan/game-dock/releases/latest)
+
+### Manual installation
+
+Prefer a standalone installation? Download the appropriate package from the [latest GitHub release](https://github.com/IgorBabayan/snipnova/releases/latest).
 
 | Platform | Architecture | Package |
 | --- | --- | --- |
@@ -302,6 +320,6 @@ Copyright © 2026 Igor Babayan.
 
 **If Snipnova helps you, consider giving the project a ⭐ on GitHub.**
 
-[Download](https://github.com/IgorBabayan/snipnova/releases/latest) · [Issues](https://github.com/IgorBabayan/snipnova/issues) · [Source code](https://github.com/IgorBabayan/snipnova)
+[Official website](https://igorbabayan.github.io/snipnova/) · [Download](https://github.com/IgorBabayan/snipnova/releases/latest) · [GameDock](https://github.com/IgorBabayan/game-dock/releases/latest) · [Issues](https://github.com/IgorBabayan/snipnova/issues) · [Source code](https://github.com/IgorBabayan/snipnova)
 
 </div>
