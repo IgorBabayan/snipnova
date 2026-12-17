@@ -5,11 +5,12 @@ using Snipnova.Core.Storage;
 
 namespace Snipnova.Application.Capture;
 
-public sealed record CaptureOutputResult(bool Copied, string? SavedPath, IReadOnlyList<string> Errors)
+/// <param name="Action">What was done with the screenshot when it went neither to the clipboard nor to the screenshot folder, e.g. "Screenshot pinned".</param>
+public sealed record CaptureOutputResult(bool Copied, string? SavedPath, IReadOnlyList<string> Errors, string? Action = null)
 {
-    public bool Succeeded => Copied || SavedPath is not null;
+    public bool Succeeded => Copied || SavedPath is not null || Action is not null;
 
-    public string Message => (Copied, SavedPath) switch
+    public string Message => Action ?? (Copied, SavedPath) switch
     {
         (true, not null) => "Screenshot copied and saved",
         (true, null) => "Screenshot copied to clipboard",
@@ -67,6 +68,18 @@ public sealed class CaptureOutputPipeline(
         }
 
         return new CaptureOutputResult(copied, savedPath, errors);
+    }
+
+    /// <summary>Copies text, such as a colour value, to the clipboard. Failures are ignored: there is nothing to retry.</summary>
+    public async Task CopyTextAsync(string text, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await clipboard.SetTextAsync(text, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+        }
     }
 
     private async Task<string?> SaveAsync(

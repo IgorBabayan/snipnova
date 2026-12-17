@@ -1,5 +1,6 @@
 using Snipnova.Application.ViewModels;
 using Snipnova.Core.Capture;
+using Snipnova.Core.Editing;
 using Snipnova.Core.Geometry;
 using Snipnova.Core.Imaging;
 using Snipnova.Core.Input;
@@ -85,6 +86,33 @@ public interface ISystemShortcutOverride
 public interface IClipboardService
 {
     Task SetImageAsync(PixelBuffer image, CancellationToken cancellationToken);
+    Task SetTextAsync(string text, CancellationToken cancellationToken);
+}
+
+/// <summary>Renders the capture region of a screenshot together with its annotations into a new image.</summary>
+public interface IAnnotationFlattener
+{
+    /// <summary>
+    /// Returns a new image of <paramref name="region"/> with the annotations drawn in. <paramref name="frame"/>
+    /// is only read. The result has no layers: what an annotation covers is not part of it.
+    /// </summary>
+    PixelBuffer Flatten(PixelBuffer frame, ScreenRect region, IReadOnlyList<Annotation> annotations);
+}
+
+public interface IFontService
+{
+    /// <summary>The font families text annotations can use; the first entry is the system default.</summary>
+    IReadOnlyList<string> Families { get; }
+    /// <summary>The installed family that will actually be used for the given name.</summary>
+    string Resolve(string family);
+}
+
+/// <summary>Keeps finished screenshots on screen in small always-on-top windows.</summary>
+public interface IPinnedScreenshotService
+{
+    /// <summary>Shows a copy of the image at <paramref name="location"/> (virtual-desktop pixels). The caller keeps ownership of <paramref name="image"/>.</summary>
+    void Pin(PixelBuffer image, ScreenPoint? location);
+    int Count { get; }
 }
 
 public interface IImageEncoderService
@@ -156,6 +184,8 @@ public interface IShellService
 {
     void OpenFolder(string path);
     void OpenUrl(string url);
+    /// <summary>Opens a file with the application the system associates with it.</summary>
+    void OpenFile(string path);
 }
 
 public interface ISettingsWindowService

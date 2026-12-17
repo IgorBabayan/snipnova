@@ -30,6 +30,18 @@ public static class AppConverters
 
     public static readonly IValueConverter Percent = new FuncValueConverter<double, string>(value => $"{Math.Round(value * 100)}%");
 
+    /// <summary>Looks an icon geometry up by its resource key, for icons that are chosen by data.</summary>
+    public static readonly IValueConverter Icon = new FuncValueConverter<string?, Geometry?>(key =>
+        key is not null && Avalonia.Application.Current is { } app && app.TryGetResource(key, app.ActualThemeVariant, out var value)
+            ? value as Geometry
+            : null);
+
+    /// <summary>True when the bound value equals the converter parameter (an enum value or its name).</summary>
+    public static readonly IValueConverter IsValue =
+        new FuncValueConverter<object?, object?, bool>((value, parameter) => value is not null && value.ToString() == parameter?.ToString());
+
+    public static readonly IValueConverter Whole = new FuncValueConverter<double, string>(value => Math.Round(value).ToString(CultureInfo.InvariantCulture));
+
     public static readonly IValueConverter HexBrush = new FuncValueConverter<string?, IBrush?>(value =>
         Color.TryParse(value, out var color) ? new SolidColorBrush(color) : null);
 }

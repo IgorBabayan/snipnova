@@ -51,6 +51,7 @@ public sealed class App : Avalonia.Application
             .AddSingleton<IDialogService, AvaloniaDialogService>()
             .AddSingleton<INotificationService, ToastNotificationService>()
             .AddSingleton<ICaptureOverlayService, CaptureOverlayService>()
+            .AddSingleton<IPinnedScreenshotService, PinnedScreenshotService>()
             .AddSingleton<ISettingsWindowService, SettingsWindowService>()
             .AddSingleton<ISystemTrayService, SystemTrayService>()
             .AddSingleton<CaptureOutputPipeline>()

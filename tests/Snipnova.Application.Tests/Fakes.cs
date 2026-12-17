@@ -1,6 +1,7 @@
 using Snipnova.Application.Abstractions;
 using Snipnova.Application.ViewModels;
 using Snipnova.Core.Capture;
+using Snipnova.Core.Editing;
 using Snipnova.Core.Geometry;
 using Snipnova.Core.Imaging;
 using Snipnova.Core.Input;
@@ -20,6 +21,27 @@ internal sealed class FakeClipboard : IClipboardService
         Images.Add((image.Width, image.Height));
         return Task.CompletedTask;
     }
+
+    public List<string> Texts { get; } = [];
+
+    public Task SetTextAsync(string text, CancellationToken cancellationToken)
+    {
+        Texts.Add(text);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakePins : IPinnedScreenshotService
+{
+    public List<(int Width, int Height, ScreenPoint? Location)> Pinned { get; } = [];
+    public int Count => Pinned.Count;
+    public void Pin(PixelBuffer image, ScreenPoint? location) => Pinned.Add((image.Width, image.Height, location));
+}
+
+internal sealed class FakeFonts : IFontService
+{
+    public IReadOnlyList<string> Families { get; } = [TextAnnotation.DefaultFontFamily];
+    public string Resolve(string family) => family;
 }
 
 internal sealed class FakeStorage : IScreenshotStorageService
@@ -205,6 +227,7 @@ internal sealed class FakeShell : IShellService
     public List<string> Opened { get; } = [];
     public void OpenFolder(string path) => Opened.Add(path);
     public void OpenUrl(string url) => Opened.Add(url);
+    public void OpenFile(string path) => Opened.Add(path);
 }
 
 internal sealed class FixedTime(DateTimeOffset now) : TimeProvider

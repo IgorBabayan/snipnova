@@ -1,0 +1,200 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:e="using:Snipnova.Application.Editing"
+             xmlns:ed="using:Snipnova.Core.Editing"
+             xmlns:conv="using:Snipnova.Desktop.Converters"
+             x:Class="Snipnova.Desktop.Views.EditorPropertiesPanel"
+             x:DataType="e:ToolPropertiesViewModel">
+  <UserControl.Resources>
+    <!-- A row of colour chips that all pick the colour they show. -->
+    <DataTemplate x:Key="ChipTemplate" x:DataType="x:String">
+      <Button Classes="chip" Background="{Binding Converter={x:Static conv:AppConverters.HexBrush}}" ToolTip.Tip="{Binding}"
+              Command="{Binding $parent[UserControl].((e:ToolPropertiesViewModel)DataContext).PickColorCommand}" CommandParameter="{Binding}"/>
+    </DataTemplate>
+    <ItemsPanelTemplate x:Key="ChipRow"><WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"/></ItemsPanelTemplate>
+  </UserControl.Resources>
+
+  <StackPanel x:Name="Root" Classes="editor" Spacing="8" HorizontalAlignment="Right">
+    <!-- Colour picker: frequent, recent and custom colours, HEX and RGBA input, eyedropper. -->
+    <Border x:Name="Picker" Classes="floating" Padding="12" CornerRadius="12" Width="252" HorizontalAlignment="Left" IsVisible="{Binding IsPickerOpen}">
+      <StackPanel Spacing="9">
+        <ItemsControl ItemsSource="{Binding Palette}" ItemTemplate="{StaticResource ChipTemplate}" ItemsPanel="{StaticResource ChipRow}"/>
+        <StackPanel Spacing="5" IsVisible="{Binding HasRecentColors}">
+          <TextBlock Classes="plabel" Text="Recent"/>
+          <ItemsControl ItemsSource="{Binding RecentColors}" ItemTemplate="{StaticResource ChipTemplate}" ItemsPanel="{StaticResource ChipRow}"/>
+        </StackPanel>
+        <StackPanel Spacing="5" IsVisible="{Binding HasCustomColors}">
+          <TextBlock Classes="plabel" Text="Custom"/>
+          <ItemsControl ItemsSource="{Binding CustomColors}" ItemTemplate="{StaticResource ChipTemplate}" ItemsPanel="{StaticResource ChipRow}"/>
+        </StackPanel>
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+          <TextBlock Classes="plabel" Text="HEX"/>
+          <TextBox Grid.Column="1" Text="{Binding HexText}" MaxLength="9" FontSize="12" MinHeight="0" Padding="6,3" AutomationProperties.Name="HEX colour"/>
+          <Button Grid.Column="2" Classes="tool" Width="26" Height="26" ToolTip.Tip="Add to custom colors" Command="{Binding AddCustomColorCommand}">
+            <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconPlus}"/></Viewbox>
+          </Button>
+          <Button Grid.Column="3" Classes="tool" Width="26" Height="26" ToolTip.Tip="Pick a color from the screenshot" Command="{Binding StartEyedropperCommand}">
+            <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconToolEyedropper}"/></Viewbox>
+          </Button>
+        </Grid>
+        <Grid ColumnDefinitions="14,*,30" RowDefinitions="20,20,20,20" RowSpacing="2" ColumnSpacing="6">
+          <TextBlock Classes="plabel" Text="R"/>
+          <Slider Grid.Column="1" Minimum="0" Maximum="255" Value="{Binding Red}"/>
+          <TextBlock Grid.Column="2" Classes="pvalue" Text="{Binding Red, Converter={x:Static conv:AppConverters.Whole}}"/>
+          <TextBlock Grid.Row="1" Classes="plabel" Text="G"/>
+          <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="255" Value="{Binding Green}"/>
+          <TextBlock Grid.Row="1" Grid.Column="2" Classes="pvalue" Text="{Binding Green, Converter={x:Static conv:AppConverters.Whole}}"/>
+          <TextBlock Grid.Row="2" Classes="plabel" Text="B"/>
+          <Slider Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="255" Value="{Binding Blue}"/>
+          <TextBlock Grid.Row="2" Grid.Column="2" Classes="pvalue" Text="{Binding Blue, Converter={x:Static conv:AppConverters.Whole}}"/>
+          <TextBlock Grid.Row="3" Classes="plabel" Text="A"/>
+          <Slider Grid.Row="3" Grid.Column="1" Minimum="0" Maximum="255" Value="{Binding Alpha}"/>
+          <TextBlock Grid.Row="3" Grid.Column="2" Classes="pvalue" Text="{Binding Alpha, Converter={x:Static conv:AppConverters.Whole}}"/>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- Only the properties of the active tool, or of the selected annotations, are shown. -->
+    <Border x:Name="Bar" Classes="floating" Padding="9,5" CornerRadius="12" HorizontalAlignment="Left" IsVisible="{Binding HasAny}">
+      <StackPanel Orientation="Horizontal" Spacing="8" Height="28">
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasColor}">
+          <Button Classes="chip current" Background="{Binding ColorHex, Converter={x:Static conv:AppConverters.HexBrush}}" ToolTip.Tip="Color (C)"
+                  Command="{Binding TogglePickerCommand}" CommandParameter="primary"/>
+          <ItemsControl ItemsSource="{Binding QuickColors}" ItemTemplate="{StaticResource ChipTemplate}" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="5"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+          </ItemsControl>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasSecondaryColor}">
+          <Rectangle Classes="separator"/>
+          <TextBlock Classes="plabel" Text="{Binding SecondaryLabel}"/>
+          <Panel VerticalAlignment="Center">
+            <Button Classes="chip current" Background="{Binding SecondaryHex, Converter={x:Static conv:AppConverters.HexBrush}}"
+                    ToolTip.Tip="{Binding SecondaryLabel}" Command="{Binding TogglePickerCommand}" CommandParameter="secondary"/>
+            <Viewbox Width="14" Height="14" IsHitTestVisible="False" IsVisible="{Binding !HasSecondaryValue}">
+              <Path Classes="ticon" Data="{StaticResource IconNone}" Opacity="0.6"/>
+            </Viewbox>
+          </Panel>
+          <Button Classes="tool" Width="22" Height="22" ToolTip.Tip="Remove" IsVisible="{Binding HasSecondaryValue}" Command="{Binding ClearSecondaryCommand}">
+            <Viewbox Width="11" Height="11"><Path Classes="ticon" Data="{StaticResource IconClose}"/></Viewbox>
+          </Button>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasThickness}">
+          <Rectangle Classes="separator"/>
+          <Button Classes="tool" Width="24" Height="24" ToolTip.Tip="Thinner (-)" Command="{Binding StepThicknessCommand}" CommandParameter="-">
+            <Viewbox Width="12" Height="12"><Path Classes="ticon" Data="{StaticResource IconMinus}"/></Viewbox>
+          </Button>
+          <TextBlock Classes="pvalue" Width="36" Text="{Binding Thickness, StringFormat='{}{0:0} px'}" ToolTip.Tip="Stroke thickness"/>
+          <Button Classes="tool" Width="24" Height="24" ToolTip.Tip="Thicker (+)" Command="{Binding StepThicknessCommand}" CommandParameter="+">
+            <Viewbox Width="12" Height="12"><Path Classes="ticon" Data="{StaticResource IconPlus}"/></Viewbox>
+          </Button>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasFont}">
+          <Rectangle Classes="separator"/>
+          <ComboBox ItemsSource="{Binding FontFamilies}" SelectedItem="{Binding FontFamily}" Width="130" MinHeight="0" Height="26" Padding="8,0,0,0" FontSize="12"
+                    VerticalAlignment="Center" ToolTip.Tip="Font family" Focusable="False"/>
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button Classes="tool" Width="24" Height="24" ToolTip.Tip="Smaller text (Ctrl -)" Command="{Binding StepFontSizeCommand}" CommandParameter="-">
+              <Viewbox Width="12" Height="12"><Path Classes="ticon" Data="{StaticResource IconMinus}"/></Viewbox>
+            </Button>
+            <TextBlock Classes="pvalue" Width="36" Text="{Binding FontSize, StringFormat='{}{0:0} pt'}" ToolTip.Tip="Font size"/>
+            <Button Classes="tool" Width="24" Height="24" ToolTip.Tip="Larger text (Ctrl +)" Command="{Binding StepFontSizeCommand}" CommandParameter="+">
+              <Viewbox Width="12" Height="12"><Path Classes="ticon" Data="{StaticResource IconPlus}"/></Viewbox>
+            </Button>
+          </StackPanel>
+          <Button Classes="tool" Classes.on="{Binding Bold}" Width="26" Height="26" ToolTip.Tip="Bold (Ctrl+B)" Command="{Binding ToggleStyleCommand}" CommandParameter="bold">
+            <TextBlock Classes="glyph" Text="B" FontWeight="Bold"/>
+          </Button>
+          <Button Classes="tool" Classes.on="{Binding Italic}" Width="26" Height="26" ToolTip.Tip="Italic (Ctrl+I)" Command="{Binding ToggleStyleCommand}" CommandParameter="italic">
+            <TextBlock Classes="glyph" Text="I" FontStyle="Italic"/>
+          </Button>
+          <Button Classes="tool" Classes.on="{Binding Underline}" Width="26" Height="26" ToolTip.Tip="Underline (Ctrl+U)" Command="{Binding ToggleStyleCommand}" CommandParameter="underline">
+            <TextBlock Classes="glyph" Text="U" TextDecorations="Underline"/>
+          </Button>
+          <Button Classes="tool" Width="26" Height="26" ToolTip.Tip="Align left" Command="{Binding SetAlignmentCommand}" CommandParameter="{x:Static ed:TextAlignmentMode.Left}"
+                  Classes.on="{Binding Alignment, Converter={x:Static conv:AppConverters.IsValue}, ConverterParameter=Left}">
+            <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconAlignLeft}"/></Viewbox>
+          </Button>
+          <Button Classes="tool" Width="26" Height="26" ToolTip.Tip="Align center" Command="{Binding SetAlignmentCommand}" CommandParameter="{x:Static ed:TextAlignmentMode.Center}"
+                  Classes.on="{Binding Alignment, Converter={x:Static conv:AppConverters.IsValue}, ConverterParameter=Center}">
+            <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconAlignCenter}"/></Viewbox>
+          </Button>
+          <Button Classes="tool" Width="26" Height="26" ToolTip.Tip="Align right" Command="{Binding SetAlignmentCommand}" CommandParameter="{x:Static ed:TextAlignmentMode.Right}"
+                  Classes.on="{Binding Alignment, Converter={x:Static conv:AppConverters.IsValue}, ConverterParameter=Right}">
+            <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconAlignRight}"/></Viewbox>
+          </Button>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasArrowhead}">
+          <Rectangle Classes="separator"/>
+          <Button Classes="tool" Width="26" Height="26" ToolTip.Tip="Filled arrowhead" Command="{Binding SetArrowheadCommand}" CommandParameter="{x:Static ed:ArrowheadStyle.Filled}"
+                  Classes.on="{Binding Arrowhead, Converter={x:Static conv:AppConverters.IsValue}, ConverterParameter=Filled}">
+            <Viewbox Width="15" Height="15"><Path Classes="ticon solid" Data="{StaticResource IconArrowFilled}"/></Viewbox>
+          </Button>
+          <Button Classes="tool" Width="26" Height="26" ToolTip.Tip="Open arrowhead" Command="{Binding SetArrowheadCommand}" CommandParameter="{x:Static ed:ArrowheadStyle.Open}"
+                  Classes.on="{Binding Arrowhead, Converter={x:Static conv:AppConverters.IsValue}, ConverterParameter=Open}">
+            <Viewbox Width="15" Height="15"><Path Classes="ticon" Data="{StaticResource IconArrowOpen}"/></Viewbox>
+          </Button>
+          <Button Classes="tool" Width="26" Height="26" ToolTip.Tip="Arrowheads on both ends" Command="{Binding SetArrowheadCommand}" CommandParameter="{x:Static ed:ArrowheadStyle.Double}"
+                  Classes.on="{Binding Arrowhead, Converter={x:Static conv:AppConverters.IsValue}, ConverterParameter=Double}">
+            <Viewbox Width="15" Height="15"><Path Classes="ticon solid" Data="{StaticResource IconArrowDouble}"/></Viewbox>
+          </Button>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasCornerRadius}">
+          <Rectangle Classes="separator"/>
+          <TextBlock Classes="plabel" Text="Radius"/>
+          <Slider Minimum="0" Maximum="40" Value="{Binding CornerRadius}" Width="70" ToolTip.Tip="Corner radius"/>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasBlur}">
+          <TextBlock Classes="plabel" Text="Blur"/>
+          <Slider Minimum="2" Maximum="64" Value="{Binding BlurIntensity}" Width="110" ToolTip.Tip="Blur intensity"/>
+          <TextBlock Classes="pvalue" Width="20" Text="{Binding BlurIntensity, Converter={x:Static conv:AppConverters.Whole}}"/>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasPixelSize}">
+          <TextBlock Classes="plabel" Text="Block"/>
+          <Slider Minimum="2" Maximum="64" Value="{Binding PixelSize}" Width="110" ToolTip.Tip="Pixelation block size"/>
+          <TextBlock Classes="pvalue" Width="20" Text="{Binding PixelSize, Converter={x:Static conv:AppConverters.Whole}}"/>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasStepSize}">
+          <Rectangle Classes="separator"/>
+          <TextBlock Classes="plabel" Text="Size"/>
+          <Slider Minimum="12" Maximum="120" Value="{Binding StepSize}" Width="70" ToolTip.Tip="Marker size"/>
+          <Button Classes="tool" Width="26" Height="26" ToolTip.Tip="Circle" Command="{Binding SetStepShapeCommand}" CommandParameter="{x:Static ed:StepShape.Circle}"
+                  Classes.on="{Binding StepShape, Converter={x:Static conv:AppConverters.IsValue}, ConverterParameter=Circle}">
+            <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconShapeCircle}"/></Viewbox>
+          </Button>
+          <Button Classes="tool" Width="26" Height="26" ToolTip.Tip="Rounded square" Command="{Binding SetStepShapeCommand}" CommandParameter="{x:Static ed:StepShape.RoundedSquare}"
+                  Classes.on="{Binding StepShape, Converter={x:Static conv:AppConverters.IsValue}, ConverterParameter=RoundedSquare}">
+            <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconShapeRoundedSquare}"/></Viewbox>
+          </Button>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasStepStart}">
+          <TextBlock Classes="plabel" Text="No."/>
+          <Button Classes="tool" Width="24" Height="24" ToolTip.Tip="Lower number (Ctrl+Down)" Command="{Binding StepNumberCommand}" CommandParameter="-">
+            <Viewbox Width="12" Height="12"><Path Classes="ticon" Data="{StaticResource IconMinus}"/></Viewbox>
+          </Button>
+          <TextBlock Classes="pvalue" MinWidth="22" Text="{Binding NextStep}" ToolTip.Tip="Number of the next marker, or of the selected one"/>
+          <Button Classes="tool" Width="24" Height="24" ToolTip.Tip="Higher number (Ctrl+Up)" Command="{Binding StepNumberCommand}" CommandParameter="+">
+            <Viewbox Width="12" Height="12"><Path Classes="ticon" Data="{StaticResource IconPlus}"/></Viewbox>
+          </Button>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasOpacity}">
+          <Rectangle Classes="separator"/>
+          <TextBlock Classes="plabel" Text="Opacity"/>
+          <Slider Minimum="0.05" Maximum="1" Value="{Binding Opacity}" Width="70" ToolTip.Tip="Opacity (Shift + / Shift -)"/>
+          <TextBlock Classes="pvalue" Width="30" Text="{Binding Opacity, Converter={x:Static conv:AppConverters.Percent}}"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

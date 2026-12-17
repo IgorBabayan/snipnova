@@ -132,15 +132,19 @@ public class CaptureCoordinatorTests
     private readonly FakeWindows _windows = new();
     private readonly FakeClipboard _clipboard = new();
     private readonly FakeStorage _storage = new();
-    private readonly FakeSettings _settings = new();
+    // These tests cover capturing itself; the editor that follows a selection has its own tests.
+    private readonly FakeSettings _settings = new() { Current = { Editor = { Enabled = false } } };
     private readonly FakeNotifications _notifications = new();
     private readonly FakeCapabilities _capabilities = new(PlatformCapabilities.ForWindows());
     private readonly FakeDialogs _dialogs = new();
+    private readonly FakePins _pins = new();
+    private readonly FakeShell _shell = new();
     private FakeOverlay _overlay = new(session => session.Cancel());
 
     private CaptureCoordinator Create() => new(
         _screen, _windows, _windows, new FakeMonitors(Left, Main), _overlay, _capabilities, _settings,
-        new CaptureOutputPipeline(_clipboard, _storage, _dialogs, TimeProvider.System), _notifications, TimeProvider.System);
+        new CaptureOutputPipeline(_clipboard, _storage, _dialogs, TimeProvider.System), _notifications, TimeProvider.System,
+        new Snipnova.Infrastructure.Editing.SkiaAnnotationFlattener(), _pins, _storage, _shell, new Snipnova.Core.Editing.ApproximateTextMeasurer(), new FakeFonts());
 
     private static void Drag(CaptureOverlayViewModel session, ScreenPoint from, ScreenPoint to)
     {
@@ -471,7 +475,7 @@ public class CaptureOverlayViewModelTests
         var bounds = new ScreenRect(0, 0, 1800, 700);
         var frame = new CapturedFrame(PixelBuffer.Allocate(bounds.Width, bounds.Height, isOpaque: true), bounds);
         return new CaptureOverlayViewModel(frame, Monitors, windows ?? [], active, capabilities ?? PlatformCapabilities.ForWindows(),
-            settings ?? new AppSettings(), mode, cursor);
+            settings ?? new AppSettings { Editor = { Enabled = false } }, mode, cursor);
     }
 
     [Fact]

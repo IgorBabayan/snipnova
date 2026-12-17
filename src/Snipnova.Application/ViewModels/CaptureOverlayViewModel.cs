@@ -1,7 +1,10 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Snipnova.Application.Editing;
 using Snipnova.Core.Capture;
+using Snipnova.Core.Editing;
 using Snipnova.Core.Geometry;
+using Snipnova.Core.Input;
 using Snipnova.Core.Platform;
 using Snipnova.Core.Selection;
 using Snipnova.Core.Settings;
@@ -22,6 +25,12 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
     private readonly ScreenRect[] _windowFrameRects;
     private readonly WindowInfo? _activeWindow;
     private readonly PlatformCapabilities _capabilities;
+    private readonly ITextMeasurer _textMeasurer;
+    private readonly Func<IReadOnlyList<string>> _fontFamilies;
+    private CaptureMode _editMode;
+    private WindowInfo? _editWindow;
+    private ScreenRect _editWindowRect;
+    private bool _sessionSettingsDirty;
 
     public CaptureOverlayViewModel(
         CapturedFrame frame,
@@ -31,8 +40,14 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
         PlatformCapabilities capabilities,
         AppSettings settings,
         CaptureMode initialMode,
-        ScreenPoint? cursor)
+        ScreenPoint? cursor,
+        ITextMeasurer? textMeasurer = null,
+        Func<IReadOnlyList<string>>? fontFamilies = null)
     {
+        _textMeasurer = textMeasurer ?? new ApproximateTextMeasurer();
+        _fontFamilies = fontFamilies ?? (() => [TextAnnotation.DefaultFontFamily]);
+        Shortcuts = new ShortcutManager(settings.Shortcuts.Custom);
+        _magnifierEnabled = settings.Capture.EnableMagnifier;
         Frame = frame;
         _windows = windows;
         _activeWindow = activeWindow;
@@ -67,6 +82,48 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
     public Task<CaptureSelection?> Completion => _completion.Task;
     public bool IsCompleted => _completion.Task.IsCompleted;
     public bool SettingsRequested { get; private set; }
+    public ShortcutManager Shortcuts { get; }
+
+    /// <summary>The screenshot editor; null until an area has been selected, and always null when the editor is turned off.</summary>
+    public ScreenshotEditorViewModel? Annotator { get; private set; }
+
+    /// <summary>
+    /// Delivers a screenshot while the overlay stays open, for export actions that are configured not to close
+    /// the editor. Set by whoever runs the session; without it every export finishes the capture.
+    /// </summary>
+    public Func<CaptureSelection, Task>? InPlaceExport { get; set; }
+
+    /// <summary>Puts text on the clipboard (the colour under the cursor).</summary>
+    public Action<string>? CopyText { get; set; }
+
+    /// <summary>True when this session changed settings that should be written to disk once it is over.</summary>
+    public bool SettingsDirty => _sessionSettingsDirty || Annotator is { SettingsDirty: true };
+
+    /// <summary>The area that stays undimmed: the capture region, or the window or display under the pointer.</summary>
+    public ScreenRect FocusRect => IsRegionSelection ? Editor.Selection : Highlight;
+
+    /// <summary>True when the focus area is a region the user can adjust, as opposed to a hover highlight.</summary>
+    public bool IsRegionSelection => IsEditing || Mode == CaptureMode.Rectangle;
+
+    /// <summary>The monitor whose overlay window shows the editing toolbar: the one holding the region's bottom-right corner.</summary>
+    public OverlayMonitor EditorMonitor
+    {
+        get
+        {
+            var s = Editor.Selection;
+            var corner = new ScreenPoint(Math.Max(s.X, s.Right - 1), Math.Max(s.Y, s.Bottom - 1));
+            OverlayMonitor? best = null;
+            long bestArea = -1;
+            foreach (var monitor in Monitors)
+            {
+                if (monitor.FrameRect.Contains(corner)) return monitor;
+                var area = monitor.FrameRect.Intersect(s).Area;
+                if (area > bestArea) (best, bestArea) = (monitor, area);
+            }
+
+            return best ?? ToolbarMonitor;
+        }
+    }
 
     public bool CanCaptureActiveWindow => _capabilities.Supports(CaptureMode.ActiveWindow);
     public bool CanCaptureApplication => _capabilities.Supports(CaptureMode.Application);
@@ -85,6 +142,8 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
     [ObservableProperty] private bool _saveToFile;
     [ObservableProperty] private string _hint = "";
     [ObservableProperty] private bool _hasSelection;
+    [ObservableProperty] private bool _isEditing;
+    [ObservableProperty] private bool _magnifierEnabled;
 
     /// <summary>The window or monitor under the pointer in application and fullscreen mode.</summary>
     public ScreenRect Highlight { get; private set; }
@@ -104,7 +163,7 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
     [RelayCommand]
     private void SelectMode(CaptureMode mode)
     {
-        if (!_capabilities.Supports(mode)) return;
+        if (IsEditing || !_capabilities.Supports(mode)) return;
         if (mode == CaptureMode.ActiveWindow)
         {
             // Active window capture needs no further input.
@@ -115,7 +174,7 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
             }
 
             var rect = Frame.ToFrame(_activeWindow.Bounds).Intersect(Frame.FrameBounds);
-            if (!rect.IsEmpty) Complete(new CaptureSelection(CaptureMode.ActiveWindow, rect, _activeWindow, CopyToClipboard, SaveToFile));
+            if (!rect.IsEmpty) Select(CaptureMode.ActiveWindow, rect, _activeWindow);
             return;
         }
 
@@ -145,7 +204,8 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
     [RelayCommand]
     private void Confirm()
     {
-        if (Mode == CaptureMode.Rectangle && Editor.HasSelection)
+        if (IsEditing) Export(EditorExportAction.Confirm);
+        else if (Mode == CaptureMode.Rectangle && Editor.HasSelection)
             Complete(new CaptureSelection(Mode, Editor.Selection, null, CopyToClipboard, SaveToFile));
     }
 
@@ -166,6 +226,12 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
 
     private bool CompleteOneOff(bool copy, bool saveAs, string action)
     {
+        if (IsEditing)
+        {
+            Export(copy ? EditorExportAction.Copy : saveAs ? EditorExportAction.SaveAs : EditorExportAction.QuickSave);
+            return true;
+        }
+
         ScreenRect rect;
         WindowInfo? window = null;
         switch (Mode)
@@ -192,8 +258,168 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void CaptureAllMonitors() =>
-        Complete(new CaptureSelection(CaptureMode.Fullscreen, Frame.FrameBounds, null, CopyToClipboard, SaveToFile));
+    private void CaptureAllMonitors() => Select(CaptureMode.Fullscreen, Frame.FrameBounds, null);
+
+    /// <summary>
+    /// An area was chosen. With the editor enabled it becomes the capture region and can be annotated;
+    /// without it the capture finishes right away, as it always did.
+    /// </summary>
+    private void Select(CaptureMode mode, ScreenRect rect, WindowInfo? window)
+    {
+        if (rect.IsEmpty) return;
+        if (!Settings.Editor.Enabled)
+        {
+            Complete(new CaptureSelection(mode, rect, window, CopyToClipboard, SaveToFile));
+            return;
+        }
+
+        BeginEditing(mode, rect, window);
+    }
+
+    private void BeginEditing(CaptureMode mode, ScreenRect rect, WindowInfo? window)
+    {
+        if (IsEditing) return;
+        Editor.End();
+        Editor.Set(rect);
+        _editMode = mode;
+        _editWindow = window;
+        _editWindowRect = Editor.Selection;
+        Highlight = ScreenRect.Empty;
+        HoveredWindow = null;
+        HoverHandle = SelectionHandle.None;
+        HasSelection = Editor.HasSelection;
+
+        var annotator = new ScreenshotEditorViewModel(Frame, Editor, Settings, Shortcuts, _textMeasurer, _fontFamilies, DisplayOf)
+        {
+            HandleTolerance = HandleTolerance,
+        };
+        annotator.VisualChanged += () =>
+        {
+            HasSelection = Editor.HasSelection;
+            VisualChanged?.Invoke();
+        };
+        annotator.ExportRequested += Export;
+        annotator.CancelRequested += Cancel;
+        annotator.ShortcutPassthrough += id => ExecuteShortcut(id);
+        Annotator = annotator;
+        OnPropertyChanged(nameof(Annotator));
+        IsEditing = true;
+        UpdateHint();
+        VisualChanged?.Invoke();
+    }
+
+    /// <summary>The display that shows most of the given area; Ctrl+Shift+A selects it as the capture region.</summary>
+    private ScreenRect DisplayOf(ScreenRect area)
+    {
+        var best = ToolbarMonitor.FrameRect;
+        long bestArea = 0;
+        foreach (var monitor in Monitors)
+        {
+            var shared = monitor.FrameRect.Intersect(area).Area;
+            if (shared > bestArea) (best, bestArea) = (monitor.FrameRect, shared);
+        }
+
+        return best;
+    }
+
+    /// <summary>Turns an export action of the editor into the selection that describes what to deliver.</summary>
+    private void Export(EditorExportAction action)
+    {
+        if (!IsEditing || Annotator is not { } annotator || !Editor.HasSelection) return;
+        var rect = Editor.Selection;
+        var drawn = annotator.Document.Annotations.Snapshot();
+        IReadOnlyList<Annotation>? annotations = drawn.Length == 0 ? null : drawn;
+        // An unedited window can still be captured natively, which also works when it is covered.
+        var window = annotations is null && rect == _editWindowRect ? _editWindow : null;
+        var editor = Settings.Editor;
+
+        var (selection, close) = action switch
+        {
+            EditorExportAction.Copy => (Create(copy: true, save: false, remember: false), editor.CloseAfterCopy),
+            EditorExportAction.QuickSave => (Create(copy: false, save: true, remember: false), editor.CloseAfterSave),
+            // The Save As dialog cannot be shown above the overlay, so this action always closes the editor first.
+            EditorExportAction.SaveAs => (Create(copy: false, save: true, remember: false) with { SaveAs = true }, true),
+            EditorExportAction.CopyAndSave => (Create(copy: true, save: true, remember: false), editor.CloseAfterCopy && editor.CloseAfterSave),
+            EditorExportAction.Pin => (Create(copy: false, save: false, remember: false) with { Pin = true }, true),
+            EditorExportAction.OpenExternal => (Create(copy: false, save: false, remember: false) with { OpenExternal = true }, true),
+            _ => (Create(CopyToClipboard, SaveToFile, remember: true), true),
+        };
+
+        if (close || InPlaceExport is null) Complete(selection);
+        else _ = InPlaceExport(selection);
+
+        CaptureSelection Create(bool copy, bool save, bool remember) =>
+            new(_editMode, rect, window, copy, save, remember, Annotations: annotations);
+    }
+
+    /// <summary>
+    /// Handles a key press through the shortcut manager. Returns false when the key is not a shortcut in the
+    /// current context, so it can reach whatever control has the focus.
+    /// </summary>
+    public bool HandleKey(HotkeyGesture gesture)
+    {
+        if (IsEditing && Annotator is { } annotator) return annotator.HandleKey(gesture);
+
+        ReadOnlySpan<ShortcutContext> contexts = [ShortcutContext.Capture, ShortcutContext.Editing];
+        if (Shortcuts.Resolve(gesture, contexts) is { } id && ExecuteShortcut(id)) return true;
+
+        // Before the editor opens, arrows adjust the selection directly: Ctrl moves in larger steps, Shift resizes.
+        var step = gesture.Modifiers.HasFlag(HotkeyModifiers.Control) ? 10 : 1;
+        var resize = gesture.Modifiers.HasFlag(HotkeyModifiers.Shift);
+        switch (gesture.Key)
+        {
+            case "Left": Adjust(-step, 0, resize); return true;
+            case "Right": Adjust(step, 0, resize); return true;
+            case "Up": Adjust(0, -step, resize); return true;
+            case "Down": Adjust(0, step, resize); return true;
+            default: return false;
+        }
+    }
+
+    /// <summary>Runs a shortcut that belongs to the session rather than to the editor. Returns false for any other.</summary>
+    private bool ExecuteShortcut(string id)
+    {
+        switch (id)
+        {
+            case ShortcutIds.Cancel: Cancel(); break;
+            case ShortcutIds.Confirm: Confirm(); break;
+            case ShortcutIds.CaptureRectangle: SelectMode(CaptureMode.Rectangle); break;
+            case ShortcutIds.CaptureActiveWindow: SelectMode(CaptureMode.ActiveWindow); break;
+            case ShortcutIds.CaptureApplication: SelectMode(CaptureMode.Application); break;
+            case ShortcutIds.CaptureFullscreen: SelectMode(CaptureMode.Fullscreen); break;
+            case ShortcutIds.CaptureToggleCopy: CopyToClipboard = !CopyToClipboard; break;
+            case ShortcutIds.CaptureToggleSave: SaveToFile = !SaveToFile; break;
+            case ShortcutIds.CaptureSelectAll: SelectAll(); break;
+            case ShortcutIds.Copy: CopySelection(); break;
+            case ShortcutIds.QuickSave: SaveSelection(); break;
+            case ShortcutIds.SaveAs: SaveSelection(saveAs: true); break;
+            case ShortcutIds.ToggleMagnifier:
+                MagnifierEnabled = !MagnifierEnabled;
+                Settings.Capture.EnableMagnifier = MagnifierEnabled;
+                _sessionSettingsDirty = true;
+                VisualChanged?.Invoke();
+                break;
+            case ShortcutIds.CopyColor:
+                if (!PointerKnown) break;
+                CopyText?.Invoke(PointerColor.ToHex());
+                Hint = $"Copied {PointerColor.ToHex()}";
+                break;
+            default:
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The colour of the screenshot under the pointer.</summary>
+    public Rgba PointerColor
+    {
+        get
+        {
+            var (r, g, b) = Frame.Pixels.GetPixel(Pointer.X, Pointer.Y);
+            return new Rgba(r, g, b);
+        }
+    }
 
     [RelayCommand]
     public void Cancel() => _completion.TrySetResult(null);
@@ -205,9 +431,21 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
         Cancel();
     }
 
-    public void OnPointerPressed(ScreenPoint p)
+    public void OnPointerPressed(ScreenPoint p, PointerModifiers modifiers = PointerModifiers.None, int clickCount = 1)
     {
         SetPointer(p);
+        if (IsEditing)
+        {
+            Annotator!.OnPointerPressed(new PointD(p.X, p.Y), modifiers, clickCount);
+            return;
+        }
+
+        if (clickCount >= 2)
+        {
+            OnDoubleClick(p);
+            return;
+        }
+
         switch (Mode)
         {
             case CaptureMode.Rectangle:
@@ -216,19 +454,25 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
                 else Editor.BeginDrag(handle, p);
                 break;
             case CaptureMode.Application when HoveredWindow is not null && !Highlight.IsEmpty:
-                Complete(new CaptureSelection(Mode, Highlight, HoveredWindow, CopyToClipboard, SaveToFile));
+                Select(Mode, Highlight, HoveredWindow);
                 return;
             case CaptureMode.Fullscreen when !Highlight.IsEmpty:
-                Complete(new CaptureSelection(Mode, Highlight, null, CopyToClipboard, SaveToFile));
+                Select(Mode, Highlight, null);
                 return;
         }
 
         VisualChanged?.Invoke();
     }
 
-    public void OnPointerMoved(ScreenPoint p)
+    public void OnPointerMoved(ScreenPoint p, PointerModifiers modifiers = PointerModifiers.None)
     {
         SetPointer(p);
+        if (IsEditing)
+        {
+            Annotator!.OnPointerMoved(new PointD(p.X, p.Y), modifiers);
+            return;
+        }
+
         if (Mode == CaptureMode.Rectangle)
         {
             if (Editor.IsDragging)
@@ -249,8 +493,14 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
         VisualChanged?.Invoke();
     }
 
-    public void OnPointerReleased(ScreenPoint p)
+    public void OnPointerReleased(ScreenPoint p, PointerModifiers modifiers = PointerModifiers.None)
     {
+        if (IsEditing)
+        {
+            Annotator!.OnPointerReleased(new PointD(p.X, p.Y), modifiers);
+            return;
+        }
+
         if (Mode != CaptureMode.Rectangle || !Editor.IsDragging) return;
         Editor.Update(p);
         Editor.End();
@@ -259,6 +509,8 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
         HasSelection = Editor.HasSelection;
         HoverHandle = Editor.HitTest(p, HandleTolerance);
         UpdateHint();
+        // The selected area can be annotated straight away, without a separate confirmation step.
+        if (Editor.HasSelection && Settings.Editor.Enabled) BeginEditing(CaptureMode.Rectangle, Editor.Selection, null);
         VisualChanged?.Invoke();
     }
 
@@ -269,7 +521,7 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
 
     public void OnPointerLeft()
     {
-        if (Editor.IsDragging) return;
+        if (Editor.IsDragging || Annotator is { Interaction: not EditorInteraction.None }) return;
         PointerKnown = false;
         VisualChanged?.Invoke();
     }
@@ -285,10 +537,11 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
 
     public void SelectAll()
     {
-        if (Mode != CaptureMode.Rectangle) return;
+        if (Mode != CaptureMode.Rectangle || IsEditing) return;
         Editor.Set(Frame.FrameBounds);
         HasSelection = true;
         UpdateHint();
+        if (Settings.Editor.Enabled) BeginEditing(CaptureMode.Rectangle, Editor.Selection, null);
         VisualChanged?.Invoke();
     }
 
@@ -327,7 +580,7 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
         }
     }
 
-    private void UpdateHint() => Hint = Mode switch
+    private void UpdateHint() => Hint = IsEditing ? EditingHint() : Mode switch
     {
         CaptureMode.Rectangle when Editor.HasSelection => "Enter or double-click to capture · Ctrl+C to copy · Ctrl+S to save · drag to adjust · Esc to cancel",
         CaptureMode.Rectangle => "Drag to select an area · Esc to cancel",
@@ -335,4 +588,11 @@ public sealed partial class CaptureOverlayViewModel : ObservableObject
         CaptureMode.Fullscreen => HasMultipleMonitors ? "Click a display to capture it · Esc to cancel" : "Click to capture the display · Esc to cancel",
         _ => "",
     };
+
+    private string EditingHint()
+    {
+        string Key(string id) => Shortcuts.Display(id);
+        return $"{Key(ShortcutIds.Confirm)} to copy and finish · {Key(ShortcutIds.QuickSave)} to save · " +
+               $"{Key(ShortcutIds.RegionMode)} to adjust the region · {Key(ShortcutIds.Cancel)} to cancel";
+    }
 }

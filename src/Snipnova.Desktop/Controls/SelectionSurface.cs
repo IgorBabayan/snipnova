@@ -4,12 +4,52 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Rendering.SceneGraph;
+using Avalonia.Skia;
+using SkiaSharp;
+using Snipnova.Application.Editing;
 using Snipnova.Application.ViewModels;
 using Snipnova.Core.Capture;
+using Snipnova.Core.Editing;
 using Snipnova.Core.Geometry;
 using Snipnova.Core.Selection;
+using Snipnova.Infrastructure.Editing;
 
 namespace Snipnova.Desktop.Controls;
+
+/// <summary>
+/// Draws the annotations of an editing session with Skia, straight onto the canvas the window is rendered to.
+/// The operation runs on the render thread, so it only holds immutable snapshots.
+/// </summary>
+internal sealed class AnnotationDrawOperation(
+    Rect bounds, SkiaAnnotationRenderer renderer, SKImage? source, Annotation[] annotations, Annotation? preview, Guid? hidden,
+    double scaleX, double scaleY, ScreenRect monitorFrameRect) : ICustomDrawOperation
+{
+    public Rect Bounds { get; } = bounds;
+
+    public bool HitTest(Point p) => false;
+
+    public bool Equals(ICustomDrawOperation? other) => false;
+
+    public void Render(ImmediateDrawingContext context)
+    {
+        if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature) return;
+        using var lease = feature.Lease();
+        var canvas = lease.SkCanvas;
+        canvas.Save();
+        // From here on one unit is one frame pixel. On a scaled display the canvas is already scaled the other
+        // way, so annotations land on physical pixels exactly as they will in the exported image.
+        canvas.Scale((float)scaleX, (float)scaleY);
+        canvas.Translate(-monitorFrameRect.X, -monitorFrameRect.Y);
+        renderer.Render(canvas, source, annotations, preview, hidden);
+        canvas.Restore();
+    }
+
+    public void Dispose()
+    {
+    }
+}
 
 /// <summary>
 /// Draws one monitor's part of the frozen desktop with the dimming, selection, highlight, crosshair and
@@ -25,6 +65,9 @@ public sealed class SelectionSurface : Control
     private static readonly Cursor VerticalCursor = new(StandardCursorType.SizeNorthSouth);
     private static readonly Cursor DiagonalDownCursor = new(StandardCursorType.TopLeftCorner);
     private static readonly Cursor DiagonalUpCursor = new(StandardCursorType.TopRightCorner);
+    private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
+    private static readonly Cursor TextCursor = new(StandardCursorType.Ibeam);
+    private static readonly IBrush HandleFill = Brushes.White;
     private static readonly Typeface LabelTypeface = new(FontFamily.Default, FontStyle.Normal, FontWeight.Medium);
     private static readonly IBrush LabelBackground = new SolidColorBrush(Color.FromArgb(0xE6, 0x1B, 0x1B, 0x21)).ToImmutable();
     private static readonly IPen CrosshairPen = new Pen(new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), 1, new DashStyle([4, 4], 0)).ToImmutable();
@@ -35,10 +78,16 @@ public sealed class SelectionSurface : Control
     private IBrush _dimBrush = Brushes.Transparent;
     private IBrush _accentBrush = Brushes.White;
     private IPen _accentPen = new Pen(Brushes.White, 1.5);
+    private IPen _dashedPen = new Pen(Brushes.White, 1);
+    private IBrush _marqueeBrush = Brushes.Transparent;
 
     public Bitmap? Image { get; set; }
     public ScreenRect MonitorFrameRect { get; set; }
     public Func<nint, IImage?>? IconProvider { get; set; }
+    /// <summary>Draws the annotations; shared by all surfaces of a session so effect caches are computed once.</summary>
+    public SkiaAnnotationRenderer? Renderer { get; set; }
+    /// <summary>The whole frozen desktop, which blur, pixelation and inversion sample from.</summary>
+    public SKImage? Source { get; set; }
 
     public CaptureOverlayViewModel? Session
     {
@@ -53,6 +102,8 @@ public sealed class SelectionSurface : Control
             var accent = Color.TryParse(value.Settings.Appearance.AccentColor, out var c) ? c : Colors.White;
             _accentBrush = new SolidColorBrush(accent).ToImmutable();
             _accentPen = new Pen(_accentBrush, 1.5).ToImmutable();
+            _dashedPen = new Pen(_accentBrush, 1, new DashStyle([4, 3], 0)).ToImmutable();
+            _marqueeBrush = new SolidColorBrush(accent, 0.12).ToImmutable();
             UpdateCursor();
         }
     }
@@ -66,7 +117,8 @@ public sealed class SelectionSurface : Control
         var full = new Rect(Bounds.Size);
         context.DrawImage(image, new Rect(image.Size), full);
 
-        var focusFrame = session.Mode == CaptureMode.Rectangle ? session.Editor.Selection : session.Highlight;
+        var focusFrame = session.FocusRect;
+        var editor = session.Annotator;
         var focus = focusFrame.IsEmpty ? default : ToSurface(focusFrame);
         var visibleFocus = focus.Intersect(full);
 
@@ -81,12 +133,23 @@ public sealed class SelectionSurface : Control
             context.FillRectangle(_dimBrush, new Rect(0, visibleFocus.Bottom, full.Width, full.Height - visibleFocus.Bottom));
             context.FillRectangle(_dimBrush, new Rect(0, visibleFocus.Top, visibleFocus.Left, visibleFocus.Height));
             context.FillRectangle(_dimBrush, new Rect(visibleFocus.Right, visibleFocus.Top, full.Width - visibleFocus.Right, visibleFocus.Height));
+            if (editor is not null) DrawAnnotations(context, editor, visibleFocus);
             context.DrawRectangle(null, _accentPen, focus.Inflate(0.75));
         }
 
         var pointerHere = session.PointerKnown && MonitorFrameRect.Contains(session.Pointer);
 
-        if (session.Mode == CaptureMode.Rectangle)
+        if (editor is not null)
+        {
+            DrawSelectionAdorners(context, editor);
+            var regionDrag = editor.Interaction == EditorInteraction.Region;
+            if (!regionDrag && (editor.IsRegionMode || editor.ActiveTool == EditorTool.Select)) DrawHandles(context, focus);
+            if (session.Settings.Capture.ShowDimensions && (regionDrag || editor.IsRegionMode))
+                DrawLabel(context, $"{focusFrame.Width} × {focusFrame.Height}", null, focus, full);
+            if (pointerHere && session.MagnifierEnabled && editor.WantsMagnifier)
+                DrawMagnifier(context, image, session.Pointer, FrameToSurfacePoint(session.Pointer), full, session.PointerColor.ToHex());
+        }
+        else if (session.Mode == CaptureMode.Rectangle)
         {
             if (session.Editor.HasSelection)
             {
@@ -104,7 +167,7 @@ public sealed class SelectionSurface : Control
                     context.DrawLine(CrosshairPen, new Point(p.X, 0), new Point(p.X, full.Height));
                 }
 
-                if (session.Settings.Capture.EnableMagnifier) DrawMagnifier(context, image, session.Pointer, p, full);
+                if (session.MagnifierEnabled) DrawMagnifier(context, image, session.Pointer, p, full, session.PointerColor.ToHex());
             }
         }
         else if (!focusFrame.IsEmpty && visibleFocus.Width > 0)
@@ -121,21 +184,15 @@ public sealed class SelectionSurface : Control
     {
         base.OnPointerPressed(e);
         if (_session is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        var p = ToFrame(e.GetPosition(this));
-        if (e.ClickCount >= 2)
-        {
-            _session.OnDoubleClick(p);
-            return;
-        }
-
         e.Pointer.Capture(this);
-        _session.OnPointerPressed(p);
+        _session.OnPointerPressed(ToFrame(e.GetPosition(this)), Modifiers(e.KeyModifiers), e.ClickCount);
+        UpdateCursor();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        _session?.OnPointerMoved(ToFrame(e.GetPosition(this)));
+        _session?.OnPointerMoved(ToFrame(e.GetPosition(this)), Modifiers(e.KeyModifiers));
         UpdateCursor();
     }
 
@@ -143,8 +200,24 @@ public sealed class SelectionSurface : Control
     {
         base.OnPointerReleased(e);
         e.Pointer.Capture(null);
-        _session?.OnPointerReleased(ToFrame(e.GetPosition(this)));
+        _session?.OnPointerReleased(ToFrame(e.GetPosition(this)), Modifiers(e.KeyModifiers));
         UpdateCursor();
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        // The wheel only adjusts a drawing property while a drawing tool is active; otherwise it is left alone.
+        if (_session?.Annotator is { } editor && editor.OnWheel(e.Delta.Y)) e.Handled = true;
+    }
+
+    private static PointerModifiers Modifiers(KeyModifiers modifiers)
+    {
+        var result = PointerModifiers.None;
+        if (modifiers.HasFlag(KeyModifiers.Shift)) result |= PointerModifiers.Shift;
+        if (modifiers.HasFlag(KeyModifiers.Control) || modifiers.HasFlag(KeyModifiers.Meta)) result |= PointerModifiers.Control;
+        if (modifiers.HasFlag(KeyModifiers.Alt)) result |= PointerModifiers.Alt;
+        return result;
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
@@ -178,6 +251,23 @@ public sealed class SelectionSurface : Control
     private void UpdateCursor()
     {
         if (_session is null) return;
+        if (_session.Annotator is { } editor)
+        {
+            Cursor = editor.Cursor switch
+            {
+                EditorCursor.Cross => CrossCursor,
+                EditorCursor.Move => MoveCursor,
+                EditorCursor.SizeHorizontal => HorizontalCursor,
+                EditorCursor.SizeVertical => VerticalCursor,
+                EditorCursor.SizeDiagonalDown => DiagonalDownCursor,
+                EditorCursor.SizeDiagonalUp => DiagonalUpCursor,
+                EditorCursor.Hand => HandCursor,
+                EditorCursor.Text => TextCursor,
+                _ => ArrowCursor,
+            };
+            return;
+        }
+
         Cursor = _session.Mode != CaptureMode.Rectangle
             ? HandCursor
             : _session.HoverHandle switch
@@ -189,6 +279,94 @@ public sealed class SelectionSurface : Control
                 SelectionHandle.NorthEast or SelectionHandle.SouthWest => DiagonalUpCursor,
                 _ => CrossCursor,
             };
+    }
+
+    /// <summary>Queues the annotations for drawing, clipped to the capture region just like the exported image.</summary>
+    private void DrawAnnotations(DrawingContext context, ScreenshotEditorViewModel editor, Rect clip)
+    {
+        if (Renderer is not { } renderer || MonitorFrameRect.IsEmpty) return;
+        var annotations = editor.Document.Annotations.Snapshot();
+        var preview = editor.Drawing.Preview;
+        if (annotations.Length == 0 && preview is null) return;
+
+        using (context.PushClip(clip))
+        {
+            context.Custom(new AnnotationDrawOperation(
+                new Rect(Bounds.Size), renderer, Source, annotations, preview, editor.HiddenAnnotation,
+                Bounds.Width / MonitorFrameRect.Width, Bounds.Height / MonitorFrameRect.Height, MonitorFrameRect));
+        }
+    }
+
+    /// <summary>Selection boxes, handles and the selection rectangle. These are editor chrome and never part of an export.</summary>
+    private void DrawSelectionAdorners(DrawingContext context, ScreenshotEditorViewModel editor)
+    {
+        if (editor.Marquee is { } marquee)
+        {
+            var box = ToSurface(marquee);
+            context.DrawRectangle(_marqueeBrush, _dashedPen, box);
+        }
+
+        if (editor.Selection.IsEmpty) return;
+        var selected = editor.Selection.Items();
+        var single = selected.Count == 1;
+        foreach (var annotation in selected)
+        {
+            if (annotation is LineAnnotation line)
+            {
+                if (!single) context.DrawLine(_dashedPen, ToSurface(line.Start), ToSurface(line.End));
+                else
+                {
+                    DrawHandle(context, ToSurface(line.Start));
+                    DrawHandle(context, ToSurface(line.End));
+                }
+
+                continue;
+            }
+
+            var b = annotation.Bounds;
+            var c = b.Center;
+            var geometry = new StreamGeometry();
+            using (var g = geometry.Open())
+            {
+                g.BeginFigure(ToSurface(new PointD(b.X, b.Y).RotateAround(c, annotation.Rotation)), false);
+                g.LineTo(ToSurface(new PointD(b.Right, b.Y).RotateAround(c, annotation.Rotation)));
+                g.LineTo(ToSurface(new PointD(b.Right, b.Bottom).RotateAround(c, annotation.Rotation)));
+                g.LineTo(ToSurface(new PointD(b.X, b.Bottom).RotateAround(c, annotation.Rotation)));
+                g.EndFigure(true);
+            }
+
+            context.DrawGeometry(null, _dashedPen, geometry);
+            if (!single) continue;
+
+            if (annotation.SupportsRotation)
+            {
+                var top = ToSurface(AnnotationHitTestService.HandlePosition(annotation, AnnotationHandle.North, 0));
+                var knob = ToSurface(AnnotationHitTestService.HandlePosition(annotation, AnnotationHandle.Rotate, editor.RotateHandleOffset));
+                context.DrawLine(_accentPen, top, knob);
+                context.DrawEllipse(_accentBrush, HandlePen, knob, 4.5, 4.5);
+            }
+
+            foreach (var handle in AnnotationHitTestService.BoxHandles)
+                DrawHandle(context, ToSurface(AnnotationHitTestService.HandlePosition(annotation, handle, 0)));
+        }
+    }
+
+    private void DrawHandle(DrawingContext context, Point p) =>
+        context.DrawRectangle(HandleFill, _accentPen, new Rect(p.X - 3.5, p.Y - 3.5, 7, 7), 1.5, 1.5);
+
+    private Point ToSurface(PointD p)
+    {
+        if (MonitorFrameRect.IsEmpty) return default;
+        return new Point(
+            (p.X - MonitorFrameRect.X) * Bounds.Width / MonitorFrameRect.Width,
+            (p.Y - MonitorFrameRect.Y) * Bounds.Height / MonitorFrameRect.Height);
+    }
+
+    private Rect ToSurface(RectD r)
+    {
+        var topLeft = ToSurface(new PointD(r.X, r.Y));
+        var bottomRight = ToSurface(new PointD(r.Right, r.Bottom));
+        return new Rect(topLeft, bottomRight);
     }
 
     private void DrawHandles(DrawingContext context, Rect r)
@@ -223,7 +401,7 @@ public sealed class SelectionSurface : Control
         context.DrawText(formatted, new Point(x + padX + iconSpace, y + (height - formatted.Height) / 2));
     }
 
-    private void DrawMagnifier(DrawingContext context, Bitmap image, ScreenPoint framePoint, Point surfacePoint, Rect full)
+    private void DrawMagnifier(DrawingContext context, Bitmap image, ScreenPoint framePoint, Point surfacePoint, Rect full, string hex)
     {
         const int cells = 15;       // source pixels per side
         const double cell = 8;      // drawn size of one source pixel
@@ -255,7 +433,7 @@ public sealed class SelectionSurface : Control
         }
 
         context.DrawRectangle(null, HandlePen, box, 8, 8);
-        var position = new FormattedText($"{framePoint.X}, {framePoint.Y}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, LabelTypeface, 11, Brushes.White);
+        var position = new FormattedText($"{framePoint.X}, {framePoint.Y}  ·  {hex}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, LabelTypeface, 11, Brushes.White);
         var label = new Rect(x, y + size + 4, position.Width + 12, position.Height + 4);
         context.DrawRectangle(LabelBackground, null, label, 5, 5);
         context.DrawText(position, new Point(label.X + 6, label.Y + 2));

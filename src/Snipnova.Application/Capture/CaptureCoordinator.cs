@@ -1,8 +1,11 @@
 using Snipnova.Application.Abstractions;
 using Snipnova.Application.ViewModels;
 using Snipnova.Core.Capture;
+using Snipnova.Core.Editing;
 using Snipnova.Core.Geometry;
 using Snipnova.Core.Imaging;
+using Snipnova.Core.Settings;
+using Snipnova.Core.Storage;
 
 namespace Snipnova.Application.Capture;
 
@@ -27,7 +30,13 @@ public sealed class CaptureCoordinator(
     ISettingsService settings,
     CaptureOutputPipeline output,
     INotificationService notifications,
-    TimeProvider time)
+    TimeProvider time,
+    IAnnotationFlattener flattener,
+    IPinnedScreenshotService pins,
+    IScreenshotStorageService storage,
+    IShellService shell,
+    ITextMeasurer textMeasurer,
+    IFontService fonts)
 {
     private int _busy;
 
@@ -94,8 +103,9 @@ public sealed class CaptureCoordinator(
         IReadOnlyList<WindowInfo> windowList = caps.WindowEnumeration ? windows.GetVisibleWindows() : [];
         var cursor = windows.GetCursorPosition();
 
-        PixelBuffer image;
         CaptureSelection? selection;
+        PixelBuffer image;
+        ScreenPoint location;
         using (var frame = await screenCapture.CaptureDesktopAsync(virtualBounds, current.Capture.IncludeCursor, ct))
         {
             var instant = trigger is CaptureTrigger.ActiveWindow or CaptureTrigger.Fullscreen;
@@ -110,7 +120,25 @@ public sealed class CaptureCoordinator(
             }
             else
             {
-                var session = new CaptureOverlayViewModel(frame, monitorList, windowList, activeWindow, caps, current, mode, cursor);
+                var session = new CaptureOverlayViewModel(
+                    frame, monitorList, windowList, activeWindow, caps, current, mode, cursor, textMeasurer, () => fonts.Families)
+                {
+                    CopyText = text => _ = output.CopyTextAsync(text, ct),
+                };
+                // Export actions that keep the editor open are delivered from the frame while it is still alive.
+                session.InPlaceExport = async chosen =>
+                {
+                    try
+                    {
+                        var delivered = await DeliverAsync(frame, chosen, windowList, monitorList, current, remember: false, ct);
+                        session.Hint = delivered.Message;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        notifications.Show("Screenshot failed", ex.Message, isError: true);
+                    }
+                };
+
                 try
                 {
                     selection = await overlay.ShowAsync(session, ct);
@@ -120,21 +148,64 @@ public sealed class CaptureCoordinator(
                     if (activeWindow is not null) windows.Activate(activeWindow.Handle);
                 }
 
+                // Tool properties, recent colours and the like were changed in memory while editing.
+                if (session.SettingsDirty) await settings.SaveAsync();
                 if (session.SettingsRequested) SettingsRequested?.Invoke();
                 if (selection is null) return null;
             }
 
             image = await ExtractAsync(frame, selection, windowList, monitorList, ct);
+            location = ToVirtual(frame, selection.FrameRect);
         }
 
-        using (image)
+        // The frame is released by now: encoding and the clipboard only need the finished image.
+        using (image) return await DeliverAsync(image, location, selection, current, remember: true, ct);
+    }
+
+    /// <summary>Renders the selection from the frame and sends it where it was asked to go.</summary>
+    private async Task<CaptureOutputResult> DeliverAsync(
+        CapturedFrame frame, CaptureSelection selection, IReadOnlyList<WindowInfo> windowList, IReadOnlyList<MonitorInfo> monitorList,
+        AppSettings current, bool remember, CancellationToken ct)
+    {
+        using var image = await ExtractAsync(frame, selection, windowList, monitorList, ct);
+        return await DeliverAsync(image, ToVirtual(frame, selection.FrameRect), selection, current, remember, ct);
+    }
+
+    private async Task<CaptureOutputResult> DeliverAsync(
+        PixelBuffer image, ScreenPoint location, CaptureSelection selection, AppSettings current, bool remember, CancellationToken ct)
+    {
+        if (remember) await RememberChoicesAsync(selection);
+
+        CaptureOutputResult result;
+        if (selection.Pin)
         {
-            await RememberChoicesAsync(selection);
-            var result = await output.ProcessAsync(image, selection.CopyToClipboard, selection.SaveToFile, current.Output, ct, selection.SaveAs);
-            if (!result.Succeeded && result.Errors.Count == 0) return result;
-            if (current.General.ShowNotifications || !result.Succeeded) notifications.Show(result.Message, result.Detail, isError: !result.Succeeded);
-            return result;
+            pins.Pin(image, location);
+            result = new CaptureOutputResult(false, null, [], "Screenshot pinned");
         }
+        else if (selection.OpenExternal)
+        {
+            // The external application needs a file; it goes to the temporary folder, not into the screenshot folder.
+            var name = FilenamePattern.FormatWithExtension(current.Output.FilenamePattern, time.GetLocalNow().DateTime, current.Output.Format);
+            var path = await storage.SaveAsAsync(image, Path.Combine(Path.GetTempPath(), "Snipnova", name), current.Output, ct);
+            shell.OpenFile(path);
+            result = new CaptureOutputResult(false, null, [], "Screenshot opened");
+        }
+        else
+        {
+            result = await output.ProcessAsync(image, selection.CopyToClipboard, selection.SaveToFile, current.Output, ct, selection.SaveAs);
+        }
+
+        if (!result.Succeeded && result.Errors.Count == 0) return result;
+        if (current.General.ShowNotifications || !result.Succeeded) notifications.Show(result.Message, result.Detail, isError: !result.Succeeded);
+        return result;
+    }
+
+    private static ScreenPoint ToVirtual(CapturedFrame frame, ScreenRect frameRect)
+    {
+        var bounds = frame.VirtualBounds;
+        return new ScreenPoint(
+            bounds.X + (int)((long)frameRect.X * bounds.Width / frame.Pixels.Width),
+            bounds.Y + (int)((long)frameRect.Y * bounds.Height / frame.Pixels.Height));
     }
 
     /// <summary>Raised when the user asked for the settings window from the capture toolbar.</summary>
@@ -161,6 +232,10 @@ public sealed class CaptureCoordinator(
         CapturedFrame frame, CaptureSelection selection, IReadOnlyList<WindowInfo> windowList,
         IReadOnlyList<MonitorInfo> monitorList, CancellationToken ct)
     {
+        // An edited screenshot is rendered from the frozen frame: that is what the annotations were drawn on.
+        if (selection.Annotations is { Count: > 0 } annotations)
+            return await Task.Run(() => flattener.Flatten(frame.Pixels, selection.FrameRect, annotations), ct);
+
         // The desktop snapshot is exactly what the user saw, so it is preferred. Only a window that is
         // covered or partly off-screen needs the slower per-window capture.
         if (selection.Window is { } window && capabilities.Current.OccludedWindowCapture &&

@@ -608,7 +608,7 @@ public class SettingsViewModelTests
         using var vm = Create();
         Assert.Equal(0, _settings.SaveCount);
         Assert.Equal("/pictures/Screenshot", vm.Directory);
-        Assert.Equal(6, vm.Sections.Length);
+        Assert.Equal(8, vm.Sections.Length);
     }
 
     [Fact]
