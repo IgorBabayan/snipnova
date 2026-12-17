@@ -285,6 +285,7 @@ public class ScreenshotEditorTests : IDisposable
                      ("Shift+R", EditorTool.FilledRectangle), ("O", EditorTool.Ellipse), ("Shift+O", EditorTool.FilledEllipse),
                      ("H", EditorTool.Highlighter), ("T", EditorTool.Text), ("N", EditorTool.StepCounter), ("B", EditorTool.Blur),
                      ("Shift+B", EditorTool.Pixelate), ("I", EditorTool.Invert), ("G", EditorTool.Eyedropper), ("V", EditorTool.Select),
+                     ("M", EditorTool.MoveRegion),
                  })
         {
             Assert.True(_f.Key(keys));
@@ -671,6 +672,67 @@ public class ScreenshotEditorTests : IDisposable
         Assert.Equal(EditorCursor.SizeHorizontal, Editor.Cursor);
         Editor.OnPointerMoved(new(200, 150), PointerModifiers.None);
         Assert.Equal(EditorCursor.Arrow, Editor.Cursor);
+    }
+
+    [Fact]
+    public void The_move_tool_drags_the_capture_region_as_a_whole_and_the_change_is_undoable()
+    {
+        var box = _f.Draw<ShapeAnnotation>(EditorTool.FilledRectangle, new(100, 100), new(140, 140));
+        var original = _f.Region.Selection;
+        Editor.SetTool(EditorTool.MoveRegion);
+        Assert.Equal(EditorTool.MoveRegion, Assert.Single(Editor.Tools, t => t.IsActive).Tool);
+        Assert.Equal(EditorCursor.Move, Editor.Cursor);
+
+        // A press on the edge, which resizes with the selection tool, still moves the whole region.
+        _f.Drag(new(350, 150), new(380, 170));
+        Assert.Equal(original.Offset(30, 20), _f.Region.Selection);
+        Assert.Equal(EditorTool.MoveRegion, Editor.ActiveTool);
+        Assert.Equal(EditorInteraction.None, Editor.Interaction);
+
+        // Annotations stay where they are on the screenshot, and the tool never draws one.
+        Assert.Equal(box.Bounds, Assert.Single(_f.Annotations).Bounds);
+
+        // The drag may start outside the region, and the region never leaves the screenshot.
+        _f.Drag(new(10, 10), new(390, 290));
+        Assert.Equal(new ScreenRect(100, 100, 300, 200), _f.Region.Selection);
+
+        Editor.Undo();
+        Editor.Undo();
+        Assert.Equal(original, _f.Region.Selection);
+        Assert.Single(_f.Annotations);
+    }
+
+    [Fact]
+    public void The_move_tool_nudges_the_region_with_the_arrow_keys_and_never_resizes_it()
+    {
+        var original = _f.Region.Selection;
+        Assert.True(_f.Key("M"));
+        Assert.Equal(EditorTool.MoveRegion, Editor.ActiveTool);
+        Assert.False(Editor.IsRegionMode);
+
+        // A plain click moves nothing and leaves no history entry behind.
+        _f.Click(new(200, 150));
+        Assert.Equal(original, _f.Region.Selection);
+        Assert.False(Editor.CanUndo);
+
+        Assert.True(_f.Key("Right"));
+        Assert.True(_f.Key("Shift+Up"));
+        var moved = original.Offset(1, -10);
+        Assert.Equal(moved, _f.Region.Selection);
+        Assert.False(_f.Key("Ctrl+Left"));
+        Assert.Equal(moved, _f.Region.Selection);
+
+        // Escape abandons a drag in progress without closing the editor.
+        Editor.OnPointerPressed(new(200, 150), PointerModifiers.None);
+        Editor.OnPointerMoved(new(230, 190), PointerModifiers.None);
+        Assert.Equal(EditorInteraction.Region, Editor.Interaction);
+        Assert.Equal(moved.Offset(30, 40), _f.Region.Selection);
+        Assert.True(_f.Key("Escape"));
+        Assert.Equal(moved, _f.Region.Selection);
+        Assert.Equal(0, _f.Cancelled);
+
+        Editor.Undo();
+        Assert.Equal(original, _f.Region.Selection);
     }
 
     [Fact]
@@ -1546,14 +1608,14 @@ public class EditorSettingsViewModelTests
         vm.ToolbarTools[0].MoveUpCommand.Execute(null);
         var visible = _settings.Current.Editor.VisibleTools;
         Assert.DoesNotContain(EditorTool.Invert, visible);
-        Assert.Equal([EditorTool.Select, EditorTool.Pencil, EditorTool.Arrow, EditorTool.Line], visible.Take(4));
+        Assert.Equal([EditorTool.Select, EditorTool.MoveRegion, EditorTool.Pencil, EditorTool.Arrow, EditorTool.Line], visible.Take(5));
         Assert.Equal(2, _settings.SaveCount);
 
         // Reopening the page shows the stored order with the hidden tool still listed.
         using var reopened = Create();
         Assert.Equal(EditorToolInfo.All.Length, reopened.ToolbarTools.Count);
         Assert.False(reopened.ToolbarTools.Single(t => t.Tool == EditorTool.Invert).IsVisible);
-        Assert.Equal(EditorTool.Arrow, reopened.ToolbarTools[2].Tool);
+        Assert.Equal(EditorTool.Arrow, reopened.ToolbarTools[3].Tool);
 
         reopened.ResetToolbarToolsCommand.Execute(null);
         Assert.Equal(EditorToolInfo.All, _settings.Current.Editor.VisibleTools);

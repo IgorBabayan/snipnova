@@ -170,6 +170,18 @@ public sealed class EditorSettings
         return true;
     }
 
+    /// <summary>
+    /// Puts a tool that an update introduced on a toolbar that was stored before the tool existed, right after
+    /// the tool it follows in the default order, so that an upgrade does not leave it hidden.
+    /// </summary>
+    internal void AdoptTool(EditorTool tool)
+    {
+        if (VisibleTools.Contains(tool)) return;
+        var index = Array.IndexOf(EditorToolInfo.All, tool);
+        var after = index > 0 ? VisibleTools.IndexOf(EditorToolInfo.All[index - 1]) : -1;
+        VisibleTools.Insert(index > 0 && after < 0 ? VisibleTools.Count : after + 1, tool);
+    }
+
     internal void Normalize()
     {
         if (!Enum.IsDefined(DefaultTool) || DefaultTool == EditorTool.Eyedropper) DefaultTool = EditorTool.Select;
@@ -207,8 +219,9 @@ public sealed class EditorSettings
 
 public sealed class AppSettings
 {
-    /// <summary>Version 2 gave the four capture modes their own default shortcuts. Version 3 added the screenshot editor.</summary>
-    public const int CurrentSchemaVersion = 3;
+    /// <summary>Version 2 gave the four capture modes their own default shortcuts. Version 3 added the screenshot editor.
+    /// Version 4 added the tool that moves the capture region.</summary>
+    public const int CurrentSchemaVersion = 4;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public GeneralSettings General { get; set; } = new();
@@ -239,6 +252,7 @@ public sealed class AppSettings
         Shortcuts.Fullscreen ??= "";
         Shortcuts.Custom ??= [];
         if (SchemaVersion < 2) AdoptDefaultModeShortcuts();
+        if (SchemaVersion < 4) Editor.AdoptTool(EditorTool.MoveRegion);
         if (SchemaVersion < CurrentSchemaVersion) SchemaVersion = CurrentSchemaVersion;
 
         if (!Enum.IsDefined(Output.Format)) Output.Format = ImageFormat.Png;
