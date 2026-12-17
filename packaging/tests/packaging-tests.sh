@@ -66,4 +66,25 @@ check "the installer keeps App Launcher's AppId"        "1" "$(grep -c '^AppId={
 check "the installer is named as App Launcher expects"  "1" "$(grep -c '^OutputBaseFilename=Snipnova-{#AppVersion}-win-x64-setup$' "$iss")"
 check "the installer installs Snipnova.exe"             "1" "$(grep -c '^#define AppExeName "Snipnova.exe"$' "$iss")"
 
+# --- .github/workflows/release.yml: update signing ---
+release="$root/.github/workflows/release.yml"
+line() { grep -n -m1 -- "$1" "$release" | cut -d: -f1; } # line <text> -> number of its first line, empty if absent
+check_line="$(line 'update-signing.sh check')"
+build_line="$(line 'package-windows:')"
+sums_line="$(line 'sha256sum \* > SHA256SUMS.txt')"
+sign_line="$(line 'update-signing.sh sign dist')"
+create_line="$(line 'gh release create')"
+[ -n "$check_line" ] && [ -n "$build_line" ] && [ "$check_line" -lt "$build_line" ]
+check "the keys are checked before anything is built"   "0" "$?"
+[ -n "$sums_line" ] && [ -n "$sign_line" ] && [ "$sums_line" -lt "$sign_line" ]
+check "the checksums are written, then signed"          "0" "$?"
+[ -n "$sign_line" ] && [ -n "$create_line" ] && [ "$sign_line" -lt "$create_line" ]
+check "the files are signed before the release"         "0" "$?"
+check "the release uploads the signatures too"          "1" "$(grep -c 'gh release create "\$TAG" dist/\* ' "$release")"
+check "both steps get the signing key"                  "2" "$(grep -c 'UPDATE_SIGNING_KEY: \${{ secrets.UPDATE_SIGNING_KEY }}$' "$release")"
+check "both steps get the public key"                   "2" "$(grep -c 'UPDATE_PUBLIC_KEY: \${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}$' "$release")"
+# A .sig must never be taken for a package: App Launcher's patterns end at the package extension.
+[[ "Snipnova-0.1.5-linux-x64.tar.gz.sig" =~ ^Snipnova-.*-linux-(x64|arm64)\.tar\.gz$ ]]
+check "a signature is not taken for the archive"        "1" "$?"
+
 exit "$failed"

@@ -6,6 +6,7 @@ namespace Snipnova.Core.Editing;
 public enum EditorTool
 {
     Select,
+    MoveRegion,
     Pencil,
     Line,
     Arrow,
@@ -66,6 +67,7 @@ public static class EditorToolInfo
     public static string Label(EditorTool tool) => tool switch
     {
         EditorTool.Select => "Select",
+        EditorTool.MoveRegion => "Move capture region",
         EditorTool.Pencil => "Pencil",
         EditorTool.Line => "Line",
         EditorTool.Arrow => "Arrow",
@@ -85,7 +87,7 @@ public static class EditorToolInfo
 
     public static ToolGroup Group(EditorTool tool) => tool switch
     {
-        EditorTool.Select => ToolGroup.Selection,
+        EditorTool.Select or EditorTool.MoveRegion => ToolGroup.Selection,
         EditorTool.Pencil or EditorTool.Line or EditorTool.Arrow or EditorTool.Highlighter => ToolGroup.Drawing,
         EditorTool.Rectangle or EditorTool.FilledRectangle or EditorTool.Ellipse or EditorTool.FilledEllipse => ToolGroup.Shapes,
         EditorTool.Text or EditorTool.StepCounter => ToolGroup.Annotation,
@@ -344,7 +346,7 @@ public sealed class DrawingToolController
     public EditorTool Tool => _tool;
 
     public static bool IsDragTool(EditorTool tool) =>
-        tool is not (EditorTool.Select or EditorTool.Text or EditorTool.StepCounter or EditorTool.Eyedropper);
+        tool is not (EditorTool.Select or EditorTool.MoveRegion or EditorTool.Text or EditorTool.StepCounter or EditorTool.Eyedropper);
 
     /// <summary>The annotation as it would be created right now; drawn as a preview while dragging.</summary>
     public Annotation? Preview

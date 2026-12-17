@@ -123,7 +123,7 @@ public static class ShortcutCatalog
         Add(ShortcutIds.CaptureSelectAll, capture, "Select the whole desktop", "Ctrl+A");
 
         const ShortcutContext editing = ShortcutContext.Editing;
-        string[] toolKeys = ["V", "P", "L", "A", "R", "Shift+R", "O", "Shift+O", "H", "T", "N", "B", "Shift+B", "I", "G"];
+        string[] toolKeys = ["V", "M", "P", "L", "A", "R", "Shift+R", "O", "Shift+O", "H", "T", "N", "B", "Shift+B", "I", "G"];
         for (var i = 0; i < EditorToolInfo.All.Length; i++)
         {
             var tool = EditorToolInfo.All[i];

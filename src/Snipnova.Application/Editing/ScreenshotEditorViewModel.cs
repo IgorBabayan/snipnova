@@ -306,14 +306,15 @@ public sealed partial class ScreenshotEditorViewModel : ObservableObject
         Invalidate();
     }
 
-    /// <summary>Moves the selected annotations, or in region mode the capture region, with the arrow keys.</summary>
+    /// <summary>Moves the selected annotations, or in region mode and with the move tool the capture region, with the arrow keys.</summary>
     public bool Nudge(int dx, int dy, PointerModifiers modifiers)
     {
         if (IsTextEditing || Interaction != EditorInteraction.None) return false;
         var step = modifiers.HasFlag(PointerModifiers.Shift) ? 10 : 1;
-        if (IsRegionMode)
+        // The move tool only moves: Ctrl+arrows, which resize in region mode, mean nothing to it.
+        if (IsRegionMode || (ActiveTool == EditorTool.MoveRegion && !modifiers.HasFlag(PointerModifiers.Control)))
         {
-            var resize = modifiers.HasFlag(PointerModifiers.Control);
+            var resize = IsRegionMode && modifiers.HasFlag(PointerModifiers.Control);
             History.Run(resize ? "Resize capture region" : "Move capture region", () =>
             {
                 if (resize) Document.RegionEditor.Resize(dx * step, dy * step);
@@ -498,6 +499,10 @@ public sealed partial class ScreenshotEditorViewModel : ObservableObject
             case EditorTool.Select:
                 CommitText();
                 PressSelect(p, shift, clickCount);
+                break;
+            case EditorTool.MoveRegion:
+                CommitText();
+                BeginRegionMove(p);
                 break;
             case EditorTool.Text:
                 PressText(p);
@@ -796,6 +801,16 @@ public sealed partial class ScreenshotEditorViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>The move tool drags the capture region as a whole from wherever the pointer is; its size never changes.</summary>
+    private void BeginRegionMove(PointD p)
+    {
+        var region = Document.RegionEditor;
+        if (!region.HasSelection) return;
+        History.BeginInteractive();
+        region.BeginDrag(SelectionHandle.Move, ToPixel(p));
+        Interaction = EditorInteraction.Region;
+    }
+
     private void PressText(PointD p)
     {
         var wasEditing = IsTextEditing;
@@ -1036,6 +1051,9 @@ public sealed partial class ScreenshotEditorViewModel : ObservableObject
 
                 var regionHandle = Document.RegionEditor.HitTest(ToPixel(p), (int)Math.Round(HandleTolerance));
                 Cursor = regionHandle == SelectionHandle.Move ? EditorCursor.Arrow : RegionCursor(regionHandle, EditorCursor.Arrow);
+                break;
+            case EditorTool.MoveRegion:
+                Cursor = EditorCursor.Move;
                 break;
             case EditorTool.Text:
                 Cursor = EditorCursor.Text;

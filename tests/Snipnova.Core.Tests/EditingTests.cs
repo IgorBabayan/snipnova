@@ -736,6 +736,7 @@ public class ShortcutManagerTests
 
     [Theory]
     [InlineData("V", "tool.Select")]
+    [InlineData("M", "tool.MoveRegion")]
     [InlineData("Shift+R", "tool.FilledRectangle")]
     [InlineData("Shift+B", "tool.Pixelate")]
     [InlineData("Ctrl+Shift+Z", ShortcutIds.Undo + "!")]
@@ -982,6 +983,32 @@ public class EditorSettingsTests
         Assert.Equal([EditorTool.Arrow], e.VisibleTools);
         Assert.Equal(["#FF0000"], e.RecentColors);
         Assert.Equal(["Arrow"], e.ToolProperties.Keys);
+    }
+
+    [Fact]
+    public void The_move_tool_sits_next_to_the_selection_tool_and_draws_nothing()
+    {
+        Assert.Equal(EditorTool.MoveRegion, EditorToolInfo.All[Array.IndexOf(EditorToolInfo.All, EditorTool.Select) + 1]);
+        Assert.Equal(ToolGroup.Selection, EditorToolInfo.Group(EditorTool.MoveRegion));
+        Assert.Equal(ToolPropertyFlags.None, EditorToolInfo.Properties(EditorTool.MoveRegion));
+        Assert.Equal("Move capture region", EditorToolInfo.Label(EditorTool.MoveRegion));
+        Assert.False(DrawingToolController.IsDragTool(EditorTool.MoveRegion));
+    }
+
+    [Fact]
+    public void A_toolbar_stored_before_the_move_tool_existed_gets_it_once()
+    {
+        var settings = new AppSettings { SchemaVersion = 3, Editor = { VisibleTools = [EditorTool.Arrow, EditorTool.Select, EditorTool.Blur] } }.Normalize();
+        Assert.Equal(AppSettings.CurrentSchemaVersion, settings.SchemaVersion);
+        Assert.Equal([EditorTool.Arrow, EditorTool.Select, EditorTool.MoveRegion, EditorTool.Blur], settings.Editor.VisibleTools);
+
+        // Hiding the tool afterwards is respected.
+        settings.Editor.VisibleTools.Remove(EditorTool.MoveRegion);
+        Assert.DoesNotContain(EditorTool.MoveRegion, settings.Normalize().Editor.VisibleTools);
+
+        // Without the selection tool to sit next to, it goes to the end.
+        var hidden = new AppSettings { SchemaVersion = 3, Editor = { VisibleTools = [EditorTool.Arrow] } }.Normalize();
+        Assert.Equal([EditorTool.Arrow, EditorTool.MoveRegion], hidden.Editor.VisibleTools);
     }
 
     [Fact]
