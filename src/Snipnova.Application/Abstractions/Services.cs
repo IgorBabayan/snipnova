@@ -27,7 +27,10 @@ public interface IWindowEnumerationService
     IReadOnlyList<WindowInfo> GetVisibleWindows();
     WindowInfo? GetForegroundWindow();
     void Activate(nint handle);
-    /// <summary>Returns the window icon as a small premultiplied BGRA image, or null.</summary>
+    /// <summary>
+    /// Returns the window icon as a small premultiplied BGRA image, or null. Waits for the other process, so it
+    /// is called on a background thread and never on the UI thread.
+    /// </summary>
     PixelBuffer? GetWindowIcon(nint handle);
     ScreenPoint? GetCursorPosition();
 }

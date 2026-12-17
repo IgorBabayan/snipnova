@@ -79,6 +79,9 @@ public sealed partial class OverlayWindow : Window
         PropertiesPanel.SizeChanged += (_, _) => QueueEditorLayout();
     }
 
+    /// <summary>Draws the surface again after something it shows, such as a window icon, has become available.</summary>
+    public void RedrawSurface() => Surface.InvalidateVisual();
+
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
