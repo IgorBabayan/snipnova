@@ -3,6 +3,12 @@ name: Release
 # Every push to release (a merged pull request from development) publishes a GitHub release: the tests, then the
 # Windows installer and the Linux archives, then the release with the "Latest" mark that App Launcher reads.
 # "Run workflow" on the release branch does the same for the commit that is already there.
+#
+# Update signing (repository secrets UPDATE_SIGNING_KEY and UPDATE_PUBLIC_KEY, see packaging/update-signing.sh; the
+# public key is not secret, so it may also be a repository variable UPDATE_PUBLIC_KEY):
+#   - the key pair is checked before anything is built,
+#   - every release file gets a detached <file>.sig, in the format App Launcher verifies.
+# The private key is only decoded in those two steps, in a temporary folder that is removed afterwards.
 on:
   push:
     branches: [release]
@@ -36,6 +42,12 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      # First, and before any packaging job: a missing or mismatched key fails in seconds, not after the builds.
+      - name: Check the update signing keys
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
+        run: bash packaging/update-signing.sh check
       - name: Choose the version
         id: version
         env:
@@ -106,7 +118,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      # Only for the tag: it is pushed with git, which knows the SHA-256 commit this run was built from.
+      # For the signing script and the tag: it is pushed with git, which knows the SHA-256 commit this run was built from.
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v7
         with:
@@ -116,6 +128,12 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS.txt
+      # After the checksums, so SHA256SUMS.txt lists the packages only and is signed itself.
+      - name: Sign the release files
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
+        run: bash packaging/update-signing.sh sign dist
       - name: Publish
         run: |
           set -euo pipefail
@@ -132,6 +150,11 @@ jobs:
           # Forced: a tag without a published release is a leftover of a failed run.
           git tag --force "$TAG" "$GITHUB_SHA"
           git push --force origin "refs/tags/$TAG"
-          echo "The Windows installer isn't code-signed yet, so SmartScreen may ask before the first start." > "$RUNNER_TEMP/notes.md"
+          {
+            echo "The Windows installer isn't code-signed yet, so SmartScreen may ask before the first start."
+            echo
+            echo 'Every file has a detached signature `<file>.sig` (base64, SHA-256), made with the update signing key. To check one by hand:'
+            echo '`openssl base64 -d -A -in <file>.sig -out sig.bin && openssl dgst -sha256 -verify update-public.pem -signature sig.bin <file>`'
+          } > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Snipnova $VERSION" \
             --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --generate-notes --latest

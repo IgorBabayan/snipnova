@@ -40,4 +40,6 @@ jobs:
         run: dotnet test --solution Snipnova.sln --configuration Release --no-build
       - name: Test the release packaging
         if: runner.os == 'Linux'
-        run: bash packaging/tests/packaging-tests.sh
+        run: |
+          bash packaging/tests/packaging-tests.sh
+          bash packaging/tests/update-signing-tests.sh
