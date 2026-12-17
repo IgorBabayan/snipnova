@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:e="using:Snipnova.Application.Editing"
+             xmlns:conv="using:Snipnova.Desktop.Converters"
+             x:Class="Snipnova.Desktop.Views.EditorToolbar"
+             x:DataType="e:ScreenshotEditorViewModel">
+  <!-- Selection | Drawing | Shapes | Annotation | Privacy | Properties | History | Export. Icons only; names and shortcuts are in the tooltips. -->
+  <Border x:Name="Root" Classes="floating editor" Padding="5" CornerRadius="12">
+    <StackPanel Orientation="Horizontal" Spacing="2">
+      <ItemsControl ItemsSource="{Binding Tools}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2"/></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="e:ToolItemViewModel">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Rectangle Classes="separator" IsVisible="{Binding SeparatorBefore}"/>
+              <Button Classes="tool" Classes.active="{Binding IsActive}" ToolTip.Tip="{Binding ToolTip}" AutomationProperties.Name="{Binding ToolTip}"
+                      Command="{Binding $parent[ItemsControl].((e:ScreenshotEditorViewModel)DataContext).SetToolCommand}" CommandParameter="{Binding Tool}">
+                <Viewbox Classes="ticon">
+                  <Path Classes="ticon" Classes.solid="{Binding IsSolidIcon}" Data="{Binding IconKey, Converter={x:Static conv:AppConverters.Icon}}"/>
+                </Viewbox>
+              </Button>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button Classes="tool" Classes.active="{Binding IsRegionMode}" ToolTip.Tip="{Binding RegionToolTip}" Command="{Binding ToggleRegionModeCommand}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconRegion}"/></Viewbox>
+      </Button>
+
+      <Rectangle Classes="separator"/>
+
+      <Button Classes="tool" ToolTip.Tip="{Binding UndoToolTip}" IsEnabled="{Binding CanUndo}" Command="{Binding UndoCommand}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconUndo}"/></Viewbox>
+      </Button>
+      <Button Classes="tool" ToolTip.Tip="{Binding RedoToolTip}" IsEnabled="{Binding CanRedo}" Command="{Binding RedoCommand}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconRedo}"/></Viewbox>
+      </Button>
+
+      <Rectangle Classes="separator"/>
+
+      <Button Classes="tool" ToolTip.Tip="{Binding CopyToolTip}" Command="{Binding ExportCommand}" CommandParameter="{x:Static e:EditorExportAction.Copy}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconCopy}"/></Viewbox>
+      </Button>
+      <Button Classes="tool" ToolTip.Tip="{Binding SaveToolTip}" Command="{Binding ExportCommand}" CommandParameter="{x:Static e:EditorExportAction.QuickSave}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconDisk}"/></Viewbox>
+      </Button>
+      <Button Classes="tool" ToolTip.Tip="{Binding SaveAsToolTip}" Command="{Binding ExportCommand}" CommandParameter="{x:Static e:EditorExportAction.SaveAs}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconSave}"/></Viewbox>
+      </Button>
+      <Button Classes="tool" ToolTip.Tip="{Binding CopyAndSaveToolTip}" Command="{Binding ExportCommand}" CommandParameter="{x:Static e:EditorExportAction.CopyAndSave}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconCopySave}"/></Viewbox>
+      </Button>
+      <Button Classes="tool" ToolTip.Tip="{Binding PinToolTip}" Command="{Binding ExportCommand}" CommandParameter="{x:Static e:EditorExportAction.Pin}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconPin}"/></Viewbox>
+      </Button>
+      <Button Classes="tool" ToolTip.Tip="{Binding OpenExternalToolTip}" Command="{Binding ExportCommand}" CommandParameter="{x:Static e:EditorExportAction.OpenExternal}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconExternal}"/></Viewbox>
+      </Button>
+      <Button Classes="tool" ToolTip.Tip="{Binding CancelToolTip}" Command="{Binding CancelCommand}">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconClose}"/></Viewbox>
+      </Button>
+      <Button Classes="tool active" ToolTip.Tip="{Binding ConfirmToolTip}" Command="{Binding ExportCommand}" CommandParameter="{x:Static e:EditorExportAction.Confirm}" Margin="3,0,0,0">
+        <Viewbox Classes="ticon"><Path Classes="ticon" Data="{StaticResource IconCheck}"/></Viewbox>
+      </Button>
+    </StackPanel>
+  </Border>
+</UserControl>

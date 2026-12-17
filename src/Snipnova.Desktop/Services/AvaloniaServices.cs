@@ -5,11 +5,15 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using SkiaSharp;
 using Snipnova.Application.Abstractions;
 using Snipnova.Core.Capture;
 using Snipnova.Core.Geometry;
 using Snipnova.Core.Imaging;
+using Snipnova.Core.Input;
+using Snipnova.Core.Settings;
 using Snipnova.Desktop.Views;
+using Snipnova.Infrastructure.Editing;
 
 namespace Snipnova.Desktop.Services;
 
@@ -82,6 +86,37 @@ public sealed class AvaloniaClipboardService(HostWindowProvider host) : IClipboa
                 _held = null;
                 bitmap.Dispose();
             }
+        });
+    }
+
+    public Task SetTextAsync(string text, CancellationToken cancellationToken) =>
+        Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            var clipboard = host.Window.Clipboard ?? throw new InvalidOperationException("The clipboard is not available.");
+            await clipboard.SetTextAsync(text);
+        });
+}
+
+/// <summary>Shows finished screenshots in floating always-on-top windows and keeps track of them until they are closed.</summary>
+public sealed class PinnedScreenshotService(IServiceProvider services, ISettingsService settings) : IPinnedScreenshotService
+{
+    private readonly List<PinnedWindow> _windows = [];
+
+    public int Count => _windows.Count;
+
+    public void Pin(PixelBuffer image, ScreenPoint? location)
+    {
+        // The caller disposes its image right after this call, so the window gets its own copy.
+        var copy = image.Crop(new ScreenRect(0, 0, image.Width, image.Height));
+        Dispatcher.UIThread.Post(() =>
+        {
+            var window = new PinnedWindow(
+                copy, location, new ShortcutManager(settings.Current.Shortcuts.Custom),
+                (Snipnova.Application.Capture.CaptureOutputPipeline)services.GetService(typeof(Snipnova.Application.Capture.CaptureOutputPipeline))!,
+                (INotificationService)services.GetService(typeof(INotificationService))!, settings);
+            _windows.Add(window);
+            window.Closed += (_, _) => _windows.Remove(window);
+            window.Show();
         });
     }
 }
@@ -185,6 +220,15 @@ public sealed class CaptureOverlayService(IWindowEnumerationService windows) : I
             return icons[handle] = icon;
         }
 
+        // One renderer and one image of the frozen desktop serve every monitor's window. The image wraps the
+        // frame's pixels without copying them; both are released before the frame is.
+        var renderer = new SkiaAnnotationRenderer();
+        var frame = session.Frame.Pixels;
+        using var pixmap = new SKPixmap(
+            new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, frame.IsOpaque ? SKAlphaType.Opaque : SKAlphaType.Premul),
+            frame.Pointer, frame.Stride);
+        var source = SKImage.FromPixels(pixmap);
+
         await using var registration = cancellationToken.Register(session.Cancel);
         try
         {
@@ -193,7 +237,7 @@ public sealed class CaptureOverlayService(IWindowEnumerationService windows) : I
                 if (monitor.FrameRect.IsEmpty) continue;
                 var bitmap = session.Frame.Pixels.ToBitmap(monitor.FrameRect);
                 bitmaps.Add(bitmap);
-                var window = new OverlayWindow(session, monitor, bitmap, IconFor);
+                var window = new OverlayWindow(session, monitor, bitmap, IconFor, windows.Activate, renderer, source);
                 // Closing a window by other means (Alt+F4, the window manager) cancels the session.
                 window.Closed += (_, _) => session.Cancel();
                 overlays.Add(window);
@@ -208,6 +252,10 @@ public sealed class CaptureOverlayService(IWindowEnumerationService windows) : I
             foreach (var window in overlays) window.Close();
             foreach (var bitmap in bitmaps) bitmap.Dispose();
             foreach (var icon in icons.Values) icon?.Dispose();
+            // A frame that is still being composed may be using these; the renderer ignores calls after disposal,
+            // and the image is only released once the render thread is done with the windows that were just closed.
+            renderer.Dispose();
+            Dispatcher.UIThread.Post(source.Dispose, DispatcherPriority.Background);
         }
     }
 }

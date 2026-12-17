@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -5,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using Snipnova.Application.Abstractions;
 using Snipnova.Application.Hotkeys;
 using Snipnova.Core.Capture;
+using Snipnova.Core.Editing;
 using Snipnova.Core.Imaging;
 using Snipnova.Core.Input;
 using Snipnova.Core.Platform;
@@ -32,6 +34,18 @@ public sealed partial class ShortcutItemViewModel(HotkeyBinding binding, Action<
         Message = binding.Message;
         HasProblem = binding.State is not (HotkeyBindingState.Active or HotkeyBindingState.Unassigned);
     }
+}
+
+/// <summary>A toolbar tool in the editor settings: whether it is shown, and where in the toolbar.</summary>
+public sealed partial class ToolbarToolItemViewModel(EditorTool tool, bool isVisible, Action changed, Action<ToolbarToolItemViewModel, int> move) : ObservableObject
+{
+    public EditorTool Tool { get; } = tool;
+    public string Label { get; } = EditorToolInfo.Label(tool);
+    [ObservableProperty] private bool _isVisible = isVisible;
+
+    partial void OnIsVisibleChanged(bool value) => changed();
+    [RelayCommand] private void MoveUp() => move(this, -1);
+    [RelayCommand] private void MoveDown() => move(this, 1);
 }
 
 public sealed partial class SettingsViewModel : ObservableObject, IDisposable
@@ -65,6 +79,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         _shell = shell;
         _storage = storage;
         _hotkeys = hotkeys;
+        KeyboardShortcuts = new KeyboardShortcutsViewModel(settings);
 
         var caps = capabilities.Current;
         PlatformName = caps.Platform;
@@ -103,7 +118,15 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         nameof(LastReceived), nameof(HasSystemOverride), nameof(CanRepairShortcut), nameof(SystemOverrideStatus),
     ];
 
-    public string[] Sections { get; } = ["General", "Shortcuts", "Output", "Capture", "Appearance", "About"];
+    public string[] Sections { get; } = ["General", "Shortcuts", "Output", "Capture", "Appearance", "Editor", "Keyboard Shortcuts", "About"];
+    public EditorTool[] DefaultTools { get; } = [.. EditorToolInfo.All.Where(t => t != EditorTool.Eyedropper)];
+    public EditorToolbarPlacement[] EditorToolbarPlacements { get; } = Enum.GetValues<EditorToolbarPlacement>();
+    public ToolbarIconSize[] IconSizes { get; } = Enum.GetValues<ToolbarIconSize>();
+    public ToolbarAppearance[] ToolbarAppearances { get; } = Enum.GetValues<ToolbarAppearance>();
+    public string[] AnnotationColors { get; } = [EditorSettings.DefaultColor, "#F76B15", "#FFD60A", "#30A46C", "#0090FF", "#7C5CFF", "#FFFFFF", "#000000"];
+    /// <summary>Every editor tool in toolbar order; hidden tools stay in the list so they can be shown again.</summary>
+    public ObservableCollection<ToolbarToolItemViewModel> ToolbarTools { get; } = [];
+    public KeyboardShortcutsViewModel KeyboardShortcuts { get; }
     public CaptureMode[] CaptureModes { get; }
     public ImageFormat[] ImageFormats { get; } = Enum.GetValues<ImageFormat>();
     public int[] Delays { get; } = CaptureSettings.AllowedDelays;
@@ -170,6 +193,24 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _enableAnimations;
     [ObservableProperty] private ToolbarPosition _toolbarPosition;
 
+    // Editor
+    [ObservableProperty] private bool _editorEnabled;
+    [ObservableProperty] private EditorTool _defaultTool;
+    [ObservableProperty] private bool _rememberLastTool;
+    [ObservableProperty] private EditorToolbarPlacement _editorToolbarPlacement;
+    [ObservableProperty] private ToolbarIconSize _iconSize;
+    [ObservableProperty] private ToolbarAppearance _toolbarAppearance;
+    [ObservableProperty] private string _defaultAnnotationColor = EditorSettings.DefaultColor;
+    [ObservableProperty] private double _defaultStrokeThickness;
+    [ObservableProperty] private double _defaultTextSize;
+    [ObservableProperty] private double _defaultHighlighterOpacity;
+    [ObservableProperty] private double _defaultBlurIntensity;
+    [ObservableProperty] private double _defaultPixelSize;
+    [ObservableProperty] private bool _rememberToolProperties;
+    [ObservableProperty] private bool _closeAfterCopy;
+    [ObservableProperty] private bool _closeAfterSave;
+    [ObservableProperty] private bool _renumberStepsOnDelete;
+
     public bool IsLossyFormat => Format.IsLossy();
     public string FilenamePreview => Core.Storage.FilenamePattern.FormatWithExtension(FilenamePattern, DateTime.Now, Format);
 
@@ -214,6 +255,40 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand] private void SetAccent(string color) => AccentColor = color;
+    [RelayCommand] private void SetAnnotationColor(string color) => DefaultAnnotationColor = color;
+
+    [RelayCommand]
+    private void ResetToolbarTools()
+    {
+        _settings.Current.Editor.VisibleTools = [.. EditorToolInfo.All];
+        LoadToolbarTools();
+        _ = _settings.SaveAsync();
+    }
+
+    private void LoadToolbarTools()
+    {
+        var visible = _settings.Current.Editor.VisibleTools;
+        ToolbarTools.Clear();
+        // Shown tools first, in their order; hidden ones follow in the default order.
+        foreach (var tool in visible.Concat(EditorToolInfo.All.Except(visible)))
+            ToolbarTools.Add(new ToolbarToolItemViewModel(tool, visible.Contains(tool), OnToolbarToolsChanged, MoveToolbarTool));
+    }
+
+    private void MoveToolbarTool(ToolbarToolItemViewModel item, int offset)
+    {
+        var from = ToolbarTools.IndexOf(item);
+        var to = from + offset;
+        if (from < 0 || to < 0 || to >= ToolbarTools.Count) return;
+        ToolbarTools.Move(from, to);
+        OnToolbarToolsChanged();
+    }
+
+    private void OnToolbarToolsChanged()
+    {
+        if (_loading) return;
+        Store();
+        _ = _settings.SaveAsync();
+    }
     [RelayCommand] private void OpenRepository() => _shell.OpenUrl(RepositoryUrl);
     [RelayCommand] private void ReportIssue() => _shell.OpenUrl(RepositoryUrl + "/issues/new");
 
@@ -293,6 +368,25 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         AccentColor = s.Appearance.AccentColor;
         EnableAnimations = s.Appearance.EnableAnimations;
         ToolbarPosition = s.Appearance.ToolbarPosition;
+
+        var e = s.Editor;
+        EditorEnabled = e.Enabled;
+        DefaultTool = e.DefaultTool;
+        RememberLastTool = e.RememberLastTool;
+        EditorToolbarPlacement = e.ToolbarPlacement;
+        IconSize = e.IconSize;
+        ToolbarAppearance = e.ToolbarAppearance;
+        DefaultAnnotationColor = e.DefaultAnnotationColor;
+        DefaultStrokeThickness = e.DefaultStrokeThickness;
+        DefaultTextSize = e.DefaultTextSize;
+        DefaultHighlighterOpacity = e.DefaultHighlighterOpacity;
+        DefaultBlurIntensity = e.DefaultBlurIntensity;
+        DefaultPixelSize = e.DefaultPixelSize;
+        RememberToolProperties = e.RememberToolProperties;
+        CloseAfterCopy = e.CloseAfterCopy;
+        CloseAfterSave = e.CloseAfterSave;
+        RenumberStepsOnDelete = e.RenumberStepsOnDelete;
+        LoadToolbarTools();
         _loading = false;
     }
 
@@ -327,6 +421,30 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         s.Appearance.AccentColor = AccentColor;
         s.Appearance.EnableAnimations = EnableAnimations;
         s.Appearance.ToolbarPosition = ToolbarPosition;
+
+        var e = s.Editor;
+        e.Enabled = EditorEnabled;
+        e.DefaultTool = DefaultTool;
+        e.RememberLastTool = RememberLastTool;
+        e.ToolbarPlacement = EditorToolbarPlacement;
+        e.IconSize = IconSize;
+        e.ToolbarAppearance = ToolbarAppearance;
+        // A new default only reaches a tool that has no remembered properties, so those are dropped with it.
+        if (e.DefaultAnnotationColor != DefaultAnnotationColor || e.DefaultStrokeThickness != DefaultStrokeThickness ||
+            e.DefaultTextSize != DefaultTextSize || e.DefaultHighlighterOpacity != DefaultHighlighterOpacity ||
+            e.DefaultBlurIntensity != DefaultBlurIntensity || e.DefaultPixelSize != DefaultPixelSize) e.ToolProperties.Clear();
+        e.DefaultAnnotationColor = DefaultAnnotationColor;
+        e.DefaultStrokeThickness = Math.Round(DefaultStrokeThickness);
+        e.DefaultTextSize = Math.Round(DefaultTextSize);
+        e.DefaultHighlighterOpacity = DefaultHighlighterOpacity;
+        e.DefaultBlurIntensity = Math.Round(DefaultBlurIntensity);
+        e.DefaultPixelSize = Math.Round(DefaultPixelSize);
+        e.RememberToolProperties = RememberToolProperties;
+        if (!RememberToolProperties) e.ToolProperties.Clear();
+        e.CloseAfterCopy = CloseAfterCopy;
+        e.CloseAfterSave = CloseAfterSave;
+        e.RenumberStepsOnDelete = RenumberStepsOnDelete;
+        if (ToolbarTools.Count > 0) e.VisibleTools = [.. ToolbarTools.Where(t => t.IsVisible).Select(t => t.Tool)];
 
         var sc = s.Shortcuts;
         foreach (var item in Shortcuts)

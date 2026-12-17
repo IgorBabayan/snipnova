@@ -1,3 +1,4 @@
+using Snipnova.Core.Editing;
 using Snipnova.Core.Geometry;
 using Snipnova.Core.Imaging;
 
@@ -33,10 +34,13 @@ public sealed class CapturedFrame(PixelBuffer pixels, ScreenRect virtualBounds) 
 /// What the user picked in the capture overlay, in frame pixels. <paramref name="RememberOutput"/> is false for
 /// a one-off choice (Ctrl+C, Ctrl+S, Ctrl+Shift+S), which must not replace the output targets the user has
 /// configured. <paramref name="SaveAs"/> asks where to save this one screenshot, whatever the settings say.
+/// <paramref name="Annotations"/> are drawn into the image, bottom to top; null when the screenshot was not
+/// edited. <paramref name="Pin"/> keeps the result on screen in a floating window and
+/// <paramref name="OpenExternal"/> hands it to the application the system uses for images.
 /// </summary>
 public sealed record CaptureSelection(
     CaptureMode Mode, ScreenRect FrameRect, WindowInfo? Window, bool CopyToClipboard, bool SaveToFile, bool RememberOutput = true,
-    bool SaveAs = false);
+    bool SaveAs = false, IReadOnlyList<Annotation>? Annotations = null, bool Pin = false, bool OpenExternal = false);
 
 public static class WindowGeometry
 {

@@ -7,6 +7,11 @@ public sealed class ShellService : IShellService
 {
     public void OpenFolder(string path) => Launch(path);
 
+    public void OpenFile(string path)
+    {
+        if (File.Exists(path)) Launch(path);
+    }
+
     public void OpenUrl(string url)
     {
         if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http") Launch(uri.AbsoluteUri);

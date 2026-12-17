@@ -1,4 +1,5 @@
 using Snipnova.Core.Capture;
+using Snipnova.Core.Editing;
 using Snipnova.Core.Imaging;
 using Snipnova.Core.Input;
 using Snipnova.Core.Storage;
@@ -36,6 +37,12 @@ public sealed class ShortcutSettings
     public string ActiveWindow { get; set; } = "Alt+PrintScreen";
     public string Application { get; set; } = "Ctrl+PrintScreen";
     public string Fullscreen { get; set; } = "Ctrl+Shift+PrintScreen";
+
+    /// <summary>
+    /// In-application shortcuts the user changed, keyed by <see cref="ShortcutDefinition.Id"/>. An empty value
+    /// means the shortcut was removed; an action that is not listed uses its default.
+    /// </summary>
+    public Dictionary<string, string> Custom { get; set; } = [];
 }
 
 public sealed class OutputSettings
@@ -72,10 +79,136 @@ public sealed class AppearanceSettings
     public ToolbarPosition ToolbarPosition { get; set; } = ToolbarPosition.Top;
 }
 
+public enum EditorToolbarPlacement
+{
+    /// <summary>Next to the capture region, outside of it whenever there is room.</summary>
+    NearSelection,
+    Top,
+    Bottom,
+}
+
+public enum ToolbarIconSize
+{
+    Small,
+    Medium,
+    Large,
+}
+
+public enum ToolbarAppearance
+{
+    Translucent,
+    Solid,
+}
+
+/// <summary>The properties one drawing tool was last used with, in a form that is easy to read in the settings file.</summary>
+public sealed class StoredToolProperties
+{
+    public string Color { get; set; } = EditorSettings.DefaultColor;
+    public string? SecondaryColor { get; set; }
+    public double Thickness { get; set; } = 3;
+    public double Opacity { get; set; } = 1;
+    public string FontFamily { get; set; } = TextAnnotation.DefaultFontFamily;
+    public double FontSize { get; set; } = 18;
+    public bool Bold { get; set; }
+    public bool Italic { get; set; }
+    public bool Underline { get; set; }
+    public TextAlignmentMode Alignment { get; set; }
+    public double CornerRadius { get; set; }
+    public ArrowheadStyle Arrowhead { get; set; }
+    public double BlurIntensity { get; set; } = 12;
+    public double PixelSize { get; set; } = 12;
+    public double StepSize { get; set; } = 28;
+    public StepShape StepShape { get; set; }
+}
+
+public sealed class EditorSettings
+{
+    public const string DefaultColor = "#E5484D";
+    public const int MaxRecentColors = 10;
+
+    public bool Enabled { get; set; } = true;
+    public EditorTool DefaultTool { get; set; } = EditorTool.Select;
+    public bool RememberLastTool { get; set; }
+    public EditorTool LastTool { get; set; } = EditorTool.Select;
+    public EditorToolbarPlacement ToolbarPlacement { get; set; } = EditorToolbarPlacement.NearSelection;
+    public ToolbarIconSize IconSize { get; set; } = ToolbarIconSize.Medium;
+    public ToolbarAppearance ToolbarAppearance { get; set; } = ToolbarAppearance.Translucent;
+
+    public string DefaultAnnotationColor { get; set; } = DefaultColor;
+    public double DefaultStrokeThickness { get; set; } = 3;
+    public double DefaultTextSize { get; set; } = 18;
+    public double DefaultHighlighterOpacity { get; set; } = 0.4;
+    public double DefaultBlurIntensity { get; set; } = 12;
+    public double DefaultPixelSize { get; set; } = 12;
+
+    public bool RememberToolProperties { get; set; } = true;
+    /// <summary>Keyed by tool name. Only used while <see cref="RememberToolProperties"/> is on.</summary>
+    public Dictionary<string, StoredToolProperties> ToolProperties { get; set; } = [];
+
+    public bool CloseAfterCopy { get; set; } = true;
+    public bool CloseAfterSave { get; set; } = true;
+
+    /// <summary>The toolbar tools in display order; a tool that is not listed is hidden.</summary>
+    public List<EditorTool> VisibleTools { get; set; } = [.. EditorToolInfo.All];
+
+    public int StepStartNumber { get; set; } = 1;
+    public bool RenumberStepsOnDelete { get; set; }
+    public bool ShowPropertiesPanel { get; set; } = true;
+
+    /// <summary>Most recent first, as "#RRGGBB" or "#RRGGBBAA".</summary>
+    public List<string> RecentColors { get; set; } = [];
+    public List<string> CustomColors { get; set; } = [];
+
+    /// <summary>Puts a colour at the front of the recent list. Returns false when the list did not change.</summary>
+    public bool RememberColor(Rgba color)
+    {
+        var hex = color.ToHex();
+        if (RecentColors.Count > 0 && RecentColors[0] == hex) return false;
+        RecentColors.Remove(hex);
+        RecentColors.Insert(0, hex);
+        if (RecentColors.Count > MaxRecentColors) RecentColors.RemoveRange(MaxRecentColors, RecentColors.Count - MaxRecentColors);
+        return true;
+    }
+
+    internal void Normalize()
+    {
+        if (!Enum.IsDefined(DefaultTool) || DefaultTool == EditorTool.Eyedropper) DefaultTool = EditorTool.Select;
+        if (!Enum.IsDefined(LastTool) || LastTool == EditorTool.Eyedropper) LastTool = DefaultTool;
+        if (!Enum.IsDefined(ToolbarPlacement)) ToolbarPlacement = EditorToolbarPlacement.NearSelection;
+        if (!Enum.IsDefined(IconSize)) IconSize = ToolbarIconSize.Medium;
+        if (!Enum.IsDefined(ToolbarAppearance)) ToolbarAppearance = ToolbarAppearance.Translucent;
+
+        if (!Rgba.TryParse(DefaultAnnotationColor, out _)) DefaultAnnotationColor = DefaultColor;
+        DefaultStrokeThickness = Clamp(DefaultStrokeThickness, ToolLimits.MinThickness, ToolLimits.MaxThickness, 3);
+        DefaultTextSize = Clamp(DefaultTextSize, ToolLimits.MinFontSize, ToolLimits.MaxFontSize, 18);
+        DefaultHighlighterOpacity = Clamp(DefaultHighlighterOpacity, 0.05, 1, 0.4);
+        DefaultBlurIntensity = Clamp(DefaultBlurIntensity, ToolLimits.MinEffect, ToolLimits.MaxEffect, 12);
+        DefaultPixelSize = Clamp(DefaultPixelSize, ToolLimits.MinEffect, ToolLimits.MaxEffect, 12);
+        StepStartNumber = Math.Clamp(StepStartNumber, 0, 9999);
+
+        ToolProperties ??= [];
+        foreach (var key in ToolProperties.Keys.ToArray())
+            if (ToolProperties[key] is null || !Enum.TryParse<EditorTool>(key, out _)) ToolProperties.Remove(key);
+
+        // Unknown and duplicate entries are dropped; an empty toolbar would leave the editor unusable.
+        VisibleTools = VisibleTools is null ? [] : [.. VisibleTools.Where(Enum.IsDefined).Distinct()];
+        if (VisibleTools.Count == 0) VisibleTools = [.. EditorToolInfo.All];
+
+        RecentColors = Colors(RecentColors, MaxRecentColors);
+        CustomColors = Colors(CustomColors, 24);
+    }
+
+    private static List<string> Colors(List<string>? source, int limit) =>
+        source is null ? [] : [.. source.Where(c => Rgba.TryParse(c, out _)).Distinct().Take(limit)];
+
+    private static double Clamp(double value, double min, double max, double fallback) =>
+        double.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+}
+
 public sealed class AppSettings
 {
-    /// <summary>Version 2 gave the four capture modes their own default shortcuts.</summary>
-    public const int CurrentSchemaVersion = 2;
+    /// <summary>Version 2 gave the four capture modes their own default shortcuts. Version 3 added the screenshot editor.</summary>
+    public const int CurrentSchemaVersion = 3;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public GeneralSettings General { get; set; } = new();
@@ -83,6 +216,7 @@ public sealed class AppSettings
     public OutputSettings Output { get; set; } = new();
     public CaptureSettings Capture { get; set; } = new();
     public AppearanceSettings Appearance { get; set; } = new();
+    public EditorSettings Editor { get; set; } = new();
 
     /// <summary>Repairs values that are missing or out of range, for example after a hand edited settings file.</summary>
     public AppSettings Normalize()
@@ -92,6 +226,8 @@ public sealed class AppSettings
         Output ??= new();
         Capture ??= new();
         Appearance ??= new();
+        Editor ??= new();
+        Editor.Normalize();
 
         if (!Enum.IsDefined(General.DefaultMode)) General.DefaultMode = CaptureMode.Rectangle;
         if (!Enum.IsDefined(General.LastMode)) General.LastMode = General.DefaultMode;
@@ -101,6 +237,7 @@ public sealed class AppSettings
         Shortcuts.ActiveWindow ??= "";
         Shortcuts.Application ??= "";
         Shortcuts.Fullscreen ??= "";
+        Shortcuts.Custom ??= [];
         if (SchemaVersion < 2) AdoptDefaultModeShortcuts();
         if (SchemaVersion < CurrentSchemaVersion) SchemaVersion = CurrentSchemaVersion;
 

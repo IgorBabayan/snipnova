@@ -53,6 +53,15 @@ public sealed unsafe class PixelBuffer : IDisposable
         return new Span<byte>((byte*)Pointer + (long)y * Stride, Stride);
     }
 
+    /// <summary>The colour of one pixel as (red, green, blue). Coordinates outside the image are clamped to its edge.</summary>
+    public (byte R, byte G, byte B) GetPixel(int x, int y)
+    {
+        x = Math.Clamp(x, 0, Width - 1);
+        y = Math.Clamp(y, 0, Height - 1);
+        var p = (byte*)Pointer + (long)y * Stride + (long)x * 4;
+        return (p[2], p[1], p[0]);
+    }
+
     /// <summary>Copies rows from a foreign bitmap with an arbitrary stride.</summary>
     public void CopyFrom(nint source, int sourceStride)
     {

@@ -210,8 +210,173 @@
           </StackPanel></Border>
         </StackPanel>
 
-        <!-- About -->
+        <!-- Editor -->
         <StackPanel IsVisible="{Binding SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=5}">
+          <TextBlock Classes="title" Text="Editor"/>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Enable the screenshot editor" Description="Annotate a screenshot right after selecting an area. When off, a selection is captured immediately.">
+              <ToggleSwitch IsChecked="{Binding EditorEnabled}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Default active tool">
+              <ComboBox ItemsSource="{Binding DefaultTools}" SelectedItem="{Binding DefaultTool}" ItemTemplate="{StaticResource EnumTemplate}" MinWidth="170"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Remember last-used tool" Description="Start with the tool you used last instead of the default one.">
+              <ToggleSwitch IsChecked="{Binding RememberLastTool}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Remember tool properties" Description="Keep color, thickness and other properties of each tool between captures.">
+              <ToggleSwitch IsChecked="{Binding RememberToolProperties}"/>
+            </c:SettingRow>
+          </StackPanel></Border>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Toolbar position">
+              <ComboBox ItemsSource="{Binding EditorToolbarPlacements}" SelectedItem="{Binding EditorToolbarPlacement}" ItemTemplate="{StaticResource EnumTemplate}" MinWidth="170"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Toolbar icon size">
+              <ComboBox ItemsSource="{Binding IconSizes}" SelectedItem="{Binding IconSize}" ItemTemplate="{StaticResource EnumTemplate}" MinWidth="130"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Toolbar appearance">
+              <ComboBox ItemsSource="{Binding ToolbarAppearances}" SelectedItem="{Binding ToolbarAppearance}" ItemTemplate="{StaticResource EnumTemplate}" MinWidth="130"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Enable animations">
+              <ToggleSwitch IsChecked="{Binding EnableAnimations}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Enable pixel magnifier" Description="Shown while selecting or adjusting the capture region and while picking a color.">
+              <ToggleSwitch IsChecked="{Binding EnableMagnifier}"/>
+            </c:SettingRow>
+          </StackPanel></Border>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Default annotation color">
+              <ItemsControl ItemsSource="{Binding AnnotationColors}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Button Classes="chip current" Background="{Binding Converter={x:Static conv:AppConverters.HexBrush}}" AutomationProperties.Name="{Binding}" Focusable="True"
+                            Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).SetAnnotationColorCommand}" CommandParameter="{Binding}"/>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </c:SettingRow>
+            <c:SettingRow Header="Default stroke thickness" Description="{Binding DefaultAnnotationColor, StringFormat='Current color: {0}'}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Slider Minimum="1" Maximum="24" Value="{Binding DefaultStrokeThickness}" Width="180" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <TextBlock Text="{Binding DefaultStrokeThickness, Converter={x:Static conv:AppConverters.Whole}}" Width="28" VerticalAlignment="Center" TextAlignment="Right"/>
+              </StackPanel>
+            </c:SettingRow>
+            <c:SettingRow Header="Default text size">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Slider Minimum="8" Maximum="72" Value="{Binding DefaultTextSize}" Width="180" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <TextBlock Text="{Binding DefaultTextSize, Converter={x:Static conv:AppConverters.Whole}}" Width="28" VerticalAlignment="Center" TextAlignment="Right"/>
+              </StackPanel>
+            </c:SettingRow>
+            <c:SettingRow Header="Default highlighter opacity">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Slider Minimum="0.1" Maximum="1" Value="{Binding DefaultHighlighterOpacity}" Width="180"/>
+                <TextBlock Text="{Binding DefaultHighlighterOpacity, Converter={x:Static conv:AppConverters.Percent}}" Width="36" VerticalAlignment="Center" TextAlignment="Right"/>
+              </StackPanel>
+            </c:SettingRow>
+            <c:SettingRow Header="Default blur intensity">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Slider Minimum="2" Maximum="64" Value="{Binding DefaultBlurIntensity}" Width="180" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <TextBlock Text="{Binding DefaultBlurIntensity, Converter={x:Static conv:AppConverters.Whole}}" Width="28" VerticalAlignment="Center" TextAlignment="Right"/>
+              </StackPanel>
+            </c:SettingRow>
+            <c:SettingRow Header="Default pixelation intensity" Description="Size of one block in pixels.">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Slider Minimum="2" Maximum="64" Value="{Binding DefaultPixelSize}" Width="180" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <TextBlock Text="{Binding DefaultPixelSize, Converter={x:Static conv:AppConverters.Whole}}" Width="28" VerticalAlignment="Center" TextAlignment="Right"/>
+              </StackPanel>
+            </c:SettingRow>
+          </StackPanel></Border>
+          <Border Classes="card"><StackPanel>
+            <c:SettingRow Header="Close the editor after copying">
+              <ToggleSwitch IsChecked="{Binding CloseAfterCopy}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Close the editor after saving">
+              <ToggleSwitch IsChecked="{Binding CloseAfterSave}"/>
+            </c:SettingRow>
+            <c:SettingRow Header="Renumber step markers when one is deleted">
+              <ToggleSwitch IsChecked="{Binding RenumberStepsOnDelete}"/>
+            </c:SettingRow>
+          </StackPanel></Border>
+          <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,8">
+            <TextBlock Text="Toolbar tools" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+            <Button Grid.Column="1" Content="Reset" Command="{Binding ResetToolbarToolsCommand}"/>
+          </Grid>
+          <Border Classes="card">
+            <ItemsControl ItemsSource="{Binding ToolbarTools}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ToolbarToolItemViewModel">
+                  <Border BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,-1" Padding="16,6">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                      <TextBlock Text="{Binding Label}" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                      <Button Grid.Column="1" Classes="tool" Width="30" Height="30" Focusable="True" ToolTip.Tip="Move up" Command="{Binding MoveUpCommand}">
+                        <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconChevronUp}"/></Viewbox>
+                      </Button>
+                      <Button Grid.Column="2" Classes="tool" Width="30" Height="30" Focusable="True" ToolTip.Tip="Move down" Command="{Binding MoveDownCommand}">
+                        <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconChevronDown}"/></Viewbox>
+                      </Button>
+                      <ToggleSwitch Grid.Column="3" IsChecked="{Binding IsVisible}" AutomationProperties.Name="{Binding Label}"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+          <TextBlock Classes="muted" Text="Hidden tools keep their keyboard shortcuts. Blur and pixelation obscure content but are not a guaranteed way to make it unrecoverable; use the filled rectangle to redact."/>
+        </StackPanel>
+
+        <!-- Keyboard Shortcuts -->
+        <StackPanel DataContext="{Binding KeyboardShortcuts}" x:DataType="vm:KeyboardShortcutsViewModel"
+                    IsVisible="{Binding $parent[Window].((vm:SettingsViewModel)DataContext).SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=6}">
+          <TextBlock Classes="title" Text="Keyboard Shortcuts"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,0,12">
+            <TextBox Text="{Binding Search}" PlaceholderText="Search by action or key, e.g. &quot;undo&quot; or &quot;Ctrl+S&quot;" AutomationProperties.Name="Search shortcuts"/>
+            <Button Grid.Column="1" Content="Restore all defaults" Command="{Binding ResetAllCommand}"/>
+          </Grid>
+          <TextBlock Classes="muted" Text="No shortcut matches the search." IsVisible="{Binding !HasResults}"/>
+          <ItemsControl ItemsSource="{Binding Groups}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ShortcutGroupViewModel">
+                <StackPanel>
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,6,0,8" Foreground="{DynamicResource TextBrush}"/>
+                  <Border Classes="card">
+                    <ItemsControl ItemsSource="{Binding Items}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ShortcutEntryViewModel">
+                          <Border BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,-1" Padding="16,7">
+                            <StackPanel Spacing="4">
+                              <Grid ColumnDefinitions="*,150,30,30" ColumnSpacing="6">
+                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+                                <c:HotkeyBox Grid.Column="1" Gesture="{Binding Gesture}" AllowPlainKeys="True" IsVisible="{Binding IsEditable}" AutomationProperties.Name="{Binding Label}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding FixedKeys}" IsVisible="{Binding IsFixed}" MinWidth="150" TextAlignment="Center"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <Button Grid.Column="2" Classes="tool" Width="30" Height="30" Focusable="True" ToolTip.Tip="Restore default" Command="{Binding ResetCommand}"
+                                        IsEnabled="{Binding IsCustomized}" IsVisible="{Binding IsEditable}">
+                                  <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconReset}"/></Viewbox>
+                                </Button>
+                                <Button Grid.Column="3" Classes="tool" Width="30" Height="30" Focusable="True" ToolTip.Tip="Remove shortcut" Command="{Binding ClearCommand}"
+                                        IsVisible="{Binding IsEditable}">
+                                  <Viewbox Width="14" Height="14"><Path Classes="ticon" Data="{StaticResource IconClose}"/></Viewbox>
+                                </Button>
+                              </Grid>
+                              <TextBlock Classes="warning" Text="{Binding Message}" IsVisible="{Binding HasMessage}"/>
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Border>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted" Text="Click a shortcut, then press the new key combination. Esc cancels, Backspace removes it. The same key can be used in different contexts; within one context every shortcut must be unique. The shortcuts that start a capture from anywhere are on the Shortcuts page. Changes apply from the next capture."/>
+        </StackPanel>
+
+        <!-- About -->
+        <StackPanel IsVisible="{Binding SelectedSection, Converter={x:Static conv:AppConverters.IsIndex}, ConverterParameter=7}">
           <TextBlock Classes="title" Text="About"/>
           <Border Classes="card"><StackPanel>
             <c:SettingRow Header="Snipnova" Description="Capture. Annotate. Share.">
