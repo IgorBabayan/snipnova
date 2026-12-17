@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using Snipnova.Application.Windows;
+using Snipnova.Core.Imaging;
 
 namespace Snipnova.Application.Tests;
 
@@ -204,5 +206,146 @@ public class ForegroundActivatorTests
         var api = new ThrowingForegroundApi();
         Assert.Throws<InvalidOperationException>(() => ForegroundActivator.Activate(Overlay, api));
         Assert.True(api.Detached);
+    }
+}
+
+public sealed class WindowIconLoaderTests : IDisposable
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    private sealed class FakeIcon : IDisposable
+    {
+        public bool Disposed { get; private set; }
+        public void Dispose() => Disposed = true;
+    }
+
+    // Stands in for the dispatcher: whatever is posted runs when the test, as the UI thread, takes it out.
+    private readonly BlockingCollection<Action> _uiQueue = [];
+    private readonly ManualResetEventSlim _answer = new();
+    private readonly List<PixelBuffer> _converted = [];
+    private int _requests;
+    private int _loaded;
+
+    public void Dispose()
+    {
+        _answer.Set();
+        _uiQueue.Dispose();
+    }
+
+    private static PixelBuffer Pixels() => PixelBuffer.Allocate(2, 2, isOpaque: false);
+
+    private WindowIconLoader<FakeIcon> Create(Func<nint, PixelBuffer?> load) => new(
+        handle =>
+        {
+            Interlocked.Increment(ref _requests);
+            return load(handle);
+        },
+        pixels =>
+        {
+            _converted.Add(pixels);
+            return new FakeIcon();
+        },
+        _uiQueue.Add, () => _loaded++);
+
+    private void RunPosted()
+    {
+        Assert.True(_uiQueue.TryTake(out var action, Timeout), "Nothing was posted to the UI thread.");
+        action();
+    }
+
+    [Fact]
+    public void A_window_that_does_not_answer_never_holds_up_the_caller()
+    {
+        var caller = Environment.CurrentManagedThreadId;
+        var loadThread = 0;
+        using var loader = Create(_ =>
+        {
+            loadThread = Environment.CurrentManagedThreadId;
+            _answer.Wait(Timeout);
+            return Pixels();
+        });
+
+        // The overlay asks again on every frame; all of them return at once while the window stays silent.
+        for (var i = 0; i < 5; i++) Assert.Null(loader.Get(1));
+        Assert.False(_answer.IsSet);
+        Assert.Empty(_uiQueue);
+
+        _answer.Set();
+        RunPosted();
+        Assert.NotNull(loader.Get(1));
+        Assert.NotEqual(caller, loadThread);
+        Assert.Equal((1, 1), (_requests, _loaded));
+    }
+
+    [Fact]
+    public void A_slow_window_does_not_delay_the_icon_of_another_one()
+    {
+        using var loader = Create(handle =>
+        {
+            if (handle == 1) _answer.Wait(Timeout);
+            return Pixels();
+        });
+
+        Assert.Null(loader.Get(1));
+        Assert.Null(loader.Get(2));
+        RunPosted();
+        Assert.NotNull(loader.Get(2));
+        Assert.Null(loader.Get(1));
+    }
+
+    [Fact]
+    public void An_icon_that_arrives_after_the_capture_is_dropped()
+    {
+        var loader = Create(_ =>
+        {
+            _answer.Wait(Timeout);
+            return Pixels();
+        });
+        loader.Get(1);
+        loader.Dispose();
+
+        _answer.Set();
+        RunPosted();
+        Assert.Empty(_converted);
+        Assert.Equal(0, _loaded);
+        Assert.Null(loader.Get(1));
+        Assert.Equal(1, _requests);
+    }
+
+    [Fact]
+    public void Icons_and_their_pixels_are_released()
+    {
+        var loader = Create(_ => Pixels());
+        loader.Get(1);
+        RunPosted();
+        var icon = loader.Get(1)!;
+        Assert.True(Assert.Single(_converted).IsDisposed);
+        Assert.False(icon.Disposed);
+
+        loader.Dispose();
+        Assert.True(icon.Disposed);
+    }
+
+    [Fact]
+    public void Windows_without_a_readable_icon_are_asked_only_once()
+    {
+        using var loader = Create(handle => handle switch
+        {
+            1 => null,
+            2 => throw new InvalidOperationException("window is gone"),
+            _ => Pixels(),
+        });
+
+        loader.Get(1);
+        loader.Get(2);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _requests) == 2, Timeout));
+        Assert.Null(loader.Get(1));
+        Assert.Null(loader.Get(2));
+
+        // Neither of them keeps a later window from getting its icon.
+        loader.Get(3);
+        RunPosted();
+        Assert.NotNull(loader.Get(3));
+        Assert.Equal((3, 1), (_requests, _loaded));
     }
 }

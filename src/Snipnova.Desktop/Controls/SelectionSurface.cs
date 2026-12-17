@@ -83,6 +83,7 @@ public sealed class SelectionSurface : Control
 
     public Bitmap? Image { get; set; }
     public ScreenRect MonitorFrameRect { get; set; }
+    /// <summary>Called while drawing, so it must return at once: null when the icon is not there yet.</summary>
     public Func<nint, IImage?>? IconProvider { get; set; }
     /// <summary>Draws the annotations; shared by all surfaces of a session so effect caches are computed once.</summary>
     public SkiaAnnotationRenderer? Renderer { get; set; }

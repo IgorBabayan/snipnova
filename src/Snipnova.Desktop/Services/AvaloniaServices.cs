@@ -7,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using SkiaSharp;
 using Snipnova.Application.Abstractions;
+using Snipnova.Application.Windows;
 using Snipnova.Core.Capture;
 using Snipnova.Core.Geometry;
 using Snipnova.Core.Imaging;
@@ -201,24 +202,13 @@ public sealed class CaptureOverlayService(IWindowEnumerationService windows) : I
     {
         var overlays = new List<OverlayWindow>(session.Monitors.Count);
         var bitmaps = new List<Bitmap>(session.Monitors.Count);
-        var icons = new Dictionary<nint, Bitmap?>();
-
-        Bitmap? IconFor(nint handle)
-        {
-            if (icons.TryGetValue(handle, out var cached)) return cached;
-            Bitmap? icon = null;
-            try
+        // Icons arrive after the highlight they belong to has been drawn; the surfaces are then drawn once more.
+        using var icons = new WindowIconLoader<Bitmap>(
+            windows.GetWindowIcon, pixels => pixels.ToBitmap(), action => Dispatcher.UIThread.Post(action, DispatcherPriority.Background),
+            () =>
             {
-                using var pixels = windows.GetWindowIcon(handle);
-                icon = pixels?.ToBitmap();
-            }
-            catch (Exception)
-            {
-                // An icon is decoration; a window without one is still capturable.
-            }
-
-            return icons[handle] = icon;
-        }
+                foreach (var window in overlays) window.RedrawSurface();
+            });
 
         // One renderer and one image of the frozen desktop serve every monitor's window. The image wraps the
         // frame's pixels without copying them; both are released before the frame is.
@@ -237,7 +227,7 @@ public sealed class CaptureOverlayService(IWindowEnumerationService windows) : I
                 if (monitor.FrameRect.IsEmpty) continue;
                 var bitmap = session.Frame.Pixels.ToBitmap(monitor.FrameRect);
                 bitmaps.Add(bitmap);
-                var window = new OverlayWindow(session, monitor, bitmap, IconFor, windows.Activate, renderer, source);
+                var window = new OverlayWindow(session, monitor, bitmap, icons.Get, windows.Activate, renderer, source);
                 // Closing a window by other means (Alt+F4, the window manager) cancels the session.
                 window.Closed += (_, _) => session.Cancel();
                 overlays.Add(window);
@@ -251,7 +241,6 @@ public sealed class CaptureOverlayService(IWindowEnumerationService windows) : I
         {
             foreach (var window in overlays) window.Close();
             foreach (var bitmap in bitmaps) bitmap.Dispose();
-            foreach (var icon in icons.Values) icon?.Dispose();
             // A frame that is still being composed may be using these; the renderer ignores calls after disposal,
             // and the image is only released once the render thread is done with the windows that were just closed.
             renderer.Dispose();
