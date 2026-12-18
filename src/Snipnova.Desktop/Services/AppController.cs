@@ -151,6 +151,7 @@ public sealed class AppController(
         };
 
         coordinator.SettingsRequested += () => Dispatcher.UIThread.Post(ShowSettings);
+        // Program started the server before the user interface; launches that came in meanwhile arrive here now.
         instance.ArgumentsReceived += received => Dispatcher.UIThread.Post(() => HandleArguments(received, firstLaunch: false));
         instance.StartListening();
 
