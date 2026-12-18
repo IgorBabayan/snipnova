@@ -831,6 +831,79 @@ public class SingleInstanceTests : IDisposable
     }
 
     [Fact]
+    public async Task Launches_that_arrive_before_a_handler_is_added_are_handed_to_it_in_order()
+    {
+        // The server starts before the user interface; what comes in meanwhile must not be lost.
+        using var primary = new SingleInstanceService(_name);
+        using var secondary = new SingleInstanceService(_name);
+        Assert.True(primary.TryBecomePrimary());
+        primary.StartListening();
+
+        Assert.True(secondary.TrySendToRunningInstance(["--settings"], timeoutMs: 5000));
+        Assert.True(secondary.TrySendToRunningInstance(["--capture", "fullscreen"], timeoutMs: 5000));
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+
+        var received = new List<string[]>();
+        var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        primary.ArgumentsReceived += args =>
+        {
+            lock (received)
+            {
+                received.Add(args);
+                if (received.Count == 2) both.TrySetResult();
+            }
+        };
+
+        await both.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(["--settings"], received[0]);
+        Assert.Equal(["--capture", "fullscreen"], received[1]);
+    }
+
+    [Fact]
+    public async Task Starting_to_listen_twice_delivers_each_launch_once()
+    {
+        using var primary = new SingleInstanceService(_name);
+        using var secondary = new SingleInstanceService(_name);
+        Assert.True(primary.TryBecomePrimary());
+
+        var count = 0;
+        primary.ArgumentsReceived += _ => Interlocked.Increment(ref count);
+        primary.StartListening();
+        primary.StartListening();
+
+        Assert.True(secondary.TrySendToRunningInstance(["--settings"], timeoutMs: 5000));
+        Assert.True(secondary.TrySendToRunningInstance(["--settings"], timeoutMs: 5000));
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (Volatile.Read(ref count) < 2 && DateTime.UtcNow < deadline)
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.Equal(2, Volatile.Read(ref count));
+    }
+
+    [Fact]
+    public async Task A_handler_that_throws_does_not_stop_the_server()
+    {
+        using var primary = new SingleInstanceService(_name);
+        using var secondary = new SingleInstanceService(_name);
+        Assert.True(primary.TryBecomePrimary());
+
+        var second = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        primary.ArgumentsReceived += args =>
+        {
+            if (Interlocked.Increment(ref calls) == 1) throw new InvalidOperationException("The first launch fails.");
+            second.TrySetResult(args);
+        };
+        primary.StartListening();
+
+        Assert.True(secondary.TrySendToRunningInstance(["--settings"], timeoutMs: 5000));
+        // The server takes a moment to recover, so the next launch waits for it like a real one does.
+        Assert.True(secondary.TrySendToRunningInstance(["--quit"], timeoutMs: 5000));
+        var args = await second.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(["--quit"], args);
+    }
+
+    [Fact]
     public void Sending_without_a_running_instance_fails_fast()
     {
         using var lonely = new SingleInstanceService(_name);

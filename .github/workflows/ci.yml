@@ -53,8 +53,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The Linux image of the release workflow, for the same glibc.
-        os: [windows-latest, ubuntu-24.04]
+        # The images of the release workflow, for the same glibc and both Linux architectures.
+        os: [windows-latest, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

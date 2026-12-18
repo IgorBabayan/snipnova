@@ -5,14 +5,22 @@ namespace Snipnova.Infrastructure.Ipc;
 
 /// <summary>
 /// Guarantees one running instance per user and forwards the command line of later launches to it.
-/// The server waits on a pipe, so it costs nothing while idle.
+/// The server waits on a pipe, so it costs nothing while idle. It is started before the user interface, which
+/// can take seconds on a busy machine; what arrives before anyone handles it is kept until a handler is added.
 /// </summary>
 public sealed class SingleInstanceService : IDisposable
 {
     private readonly string _name;
     private readonly string _pipeName;
+    /// <summary>Launches kept until the first handler is added; more than this many are not waiting for anything.</summary>
+    private const int PendingLimit = 16;
+
     private readonly CancellationTokenSource _cts = new();
+    private readonly Lock _gate = new();
+    private readonly Queue<string[]> _pending = new();
+    private Action<string[]>? _received;
     private IDisposable? _claim;
+    private int _listening;
 
     public SingleInstanceService(string? name = null)
     {
@@ -63,8 +71,30 @@ public sealed class SingleInstanceService : IDisposable
         }
     }
 
-    /// <summary>Raised on a background thread with the arguments of a second launch.</summary>
-    public event Action<string[]>? ArgumentsReceived;
+    /// <summary>
+    /// Raised on a background thread with the arguments of a second launch. Launches that arrived before the first
+    /// handler was added are handed to it as it is added, on the thread that adds it.
+    /// </summary>
+    public event Action<string[]>? ArgumentsReceived
+    {
+        add
+        {
+            if (value is null) return;
+            string[][] pending;
+            lock (_gate)
+            {
+                _received += value;
+                pending = [.. _pending];
+                _pending.Clear();
+            }
+
+            foreach (var args in pending) value(args);
+        }
+        remove
+        {
+            lock (_gate) _received -= value;
+        }
+    }
 
     /// <summary>Tries to hand the arguments to a running instance. Returns false when there is none.</summary>
     public bool TrySendToRunningInstance(string[] args, int timeoutMs = 400)
@@ -84,7 +114,11 @@ public sealed class SingleInstanceService : IDisposable
         }
     }
 
-    public void StartListening() => _ = Task.Run(ListenAsync);
+    /// <summary>Starts the server once; later calls do nothing.</summary>
+    public void StartListening()
+    {
+        if (Interlocked.Exchange(ref _listening, 1) == 0) _ = Task.Run(ListenAsync);
+    }
 
     public void Dispose()
     {
@@ -97,28 +131,76 @@ public sealed class SingleInstanceService : IDisposable
     private async Task ListenAsync()
     {
         var token = _cts.Token;
-        while (!token.IsCancellationRequested)
+        NamedPipeServerStream? waiting = null;
+        try
         {
-            try
+            while (!token.IsCancellationRequested)
             {
-                await using var server = new NamedPipeServerStream(
-                    _pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await server.WaitForConnectionAsync(token).ConfigureAwait(false);
+                NamedPipeServerStream? connected = null;
+                try
+                {
+                    waiting ??= CreateServer();
+                    await waiting.WaitForConnectionAsync(token).ConfigureAwait(false);
+                    // The next instance waits before this one is closed. On Unix the instances share one listening
+                    // socket that closes with the last of them, and a launch that connected in between would be
+                    // dropped after it had been told that its arguments were delivered.
+                    (connected, waiting) = (waiting, CreateServer());
 
-                using var reader = new StreamReader(server, Encoding.UTF8);
-                using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-                limit.CancelAfter(TimeSpan.FromSeconds(2));
-                var text = await reader.ReadToEndAsync(limit.Token).ConfigureAwait(false);
-                ArgumentsReceived?.Invoke(text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException or UnauthorizedAccessException)
-            {
-                await Task.Delay(250, CancellationToken.None).ConfigureAwait(false);
+                    using var reader = new StreamReader(connected, Encoding.UTF8, leaveOpen: true);
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    limit.CancelAfter(TimeSpan.FromSeconds(2));
+                    var text = await reader.ReadToEndAsync(limit.Token).ConfigureAwait(false);
+                    Deliver(text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    // Whatever failed, it failed for this one launch: a server that stopped here would leave every
+                    // later launch reporting that Snipnova does not respond, until it is restarted.
+                    if (ex is not (IOException or OperationCanceledException or UnauthorizedAccessException))
+                        Console.Error.WriteLine($"[single instance] {ex.GetType().Name}: {ex.Message}");
+                    if (connected is null)
+                    {
+                        // The waiting instance itself failed; the next round starts with a new one.
+                        waiting?.Dispose();
+                        waiting = null;
+                    }
+
+                    await Task.Delay(250, CancellationToken.None).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (connected is not null) await connected.DisposeAsync().ConfigureAwait(false);
+                }
             }
         }
+        finally
+        {
+            waiting?.Dispose();
+        }
+    }
+
+    // Two instances: the one that is read and the one that already waits for the next launch.
+    private NamedPipeServerStream CreateServer() => new(
+        _pipeName, PipeDirection.In, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+
+    private void Deliver(string[] args)
+    {
+        Action<string[]>? handler;
+        lock (_gate)
+        {
+            handler = _received;
+            if (handler is null)
+            {
+                if (_pending.Count == PendingLimit) _pending.Dequeue();
+                _pending.Enqueue(args);
+                return;
+            }
+        }
+
+        handler(args);
     }
 }

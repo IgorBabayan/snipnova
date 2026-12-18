@@ -95,7 +95,9 @@ fake() { # fake <folder> <file name> <what --background does> <what --quit does>
   printf '#!/bin/sh\nflag="$(dirname "$0")/quit"\ncase "$1" in\n  --background) %s ;;\n  --quit) %s ;;\nesac\n' "$3" "$4" > "$1/$2"
   chmod +x "$1/$2"
 }
-smoke() { SMOKE_SETTLE_SECONDS=0.3 SMOKE_TIMEOUT_SECONDS=1 bash "$root/packaging/smoke-test.sh" "$1" > /dev/null 2>&1; echo $?; }
+smoke() { # smoke <folder> [timeout in seconds, 1]
+  SMOKE_SETTLE_SECONDS=0.3 SMOKE_TIMEOUT_SECONDS="${2:-1}" bash "$root/packaging/smoke-test.sh" "$1" > /dev/null 2>&1; echo $?
+}
 until_quit='while [ ! -f "$flag" ]; do sleep 0.05; done'
 
 fake "$work/app-good" Snipnova "$until_quit; exit 0" ': > "$flag"'
@@ -107,7 +109,14 @@ check "an application that dies at the start fails"     "1" "$(smoke "$work/app-
 fake "$work/app-badexit" Snipnova "$until_quit; exit 3" ': > "$flag"'
 check "a failing exit code after --quit fails"          "1" "$(smoke "$work/app-badexit")"
 fake "$work/app-noquit" Snipnova "exec sleep 600" 'exit 3'
-check "a second launch that fails fails"                "1" "$(smoke "$work/app-noquit")"
+check "a second launch that never gets through fails"   "1" "$(smoke "$work/app-noquit")"
+# A slow start: the first launches with --quit find nobody listening yet, exit with code 1 and are tried again.
+fake "$work/app-slow" Snipnova "$until_quit; exit 0" \
+  'n=$(($(cat "$flag.tries" 2>/dev/null || echo 0) + 1)); echo $n > "$flag.tries"; [ $n -ge 3 ] || exit 1; : > "$flag"'
+check "an application that answers late passes"         "0" "$(smoke "$work/app-slow" 10)"
+check "and is asked until it answers"                   "3" "$(cat "$work/app-slow/quit.tries")"
+fake "$work/app-early" Snipnova "sleep 0.6; exit 0" 'exit 1'
+check "an application that exits by itself fails"       "1" "$(smoke "$work/app-early")"
 # What a broken single instance looks like: the second launch takes itself for the first and exits quietly.
 fake "$work/app-deaf" Snipnova "echo \$\$ > \"\$flag.pid\"; exec sleep 600" 'exit 0'
 check "an application that never hears --quit fails"    "1" "$(smoke "$work/app-deaf")"
@@ -151,7 +160,7 @@ check "Linux is started before the archive is packed"   "0" "$(after "$released"
 check "the glibc of the release is checked"             "0" "$(after "$released" 'glibc-floor.sh 2.39' 'package-linux.sh publish')"
 check "CI checks against the same glibc"                "1" "$(grep -c 'glibc-floor.sh 2.39$' "$ci")"
 check "CI starts the application on both systems"       "2" "$(grep -c 'bash packaging/smoke-test.sh publish$' "$ci")"
-check "CI publishes on Windows and on the release image" "1" "$(grep -c '^ *os: \[windows-latest, ubuntu-24.04\]$' "$ci")"
+check "CI publishes on Windows and on the release images" "1" "$(grep -c '^ *os: \[windows-latest, ubuntu-24.04, ubuntu-24.04-arm\]$' "$ci")"
 
 # --- .github/workflows/release.yml: update signing ---
 release="$root/.github/workflows/release.yml"
