@@ -12,6 +12,13 @@
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- "dotnet publish" compiles the application ahead of time into one native executable: there is no JIT
+         warm-up, so the first capture after a start is as fast as every later one. Building and running from
+         an IDE still use the JIT. The trimming and AOT analyzers run on every build, and with warnings as
+         errors a change that could not be compiled ahead of time fails there, not in a release. -->
+    <PublishAot>true</PublishAot>
+    <!-- The native debug symbols are five times the size of the application; they stay out of the packages. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Snipnova.Application\Snipnova.Application.csproj" />

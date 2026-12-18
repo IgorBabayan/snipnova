@@ -2,6 +2,8 @@ name: Release
 
 # Every push to release (a merged pull request from development) publishes a GitHub release: the tests, then the
 # Windows installer and the Linux archives, then the release with the "Latest" mark that App Launcher reads.
+# The application is compiled ahead of time (PublishAot in Snipnova.Desktop.csproj), so every package is built on
+# the system it is for, and is started once (packaging/smoke-test.sh) before it is packed.
 # "Run workflow" on the release branch does the same for the commit that is already there.
 #
 # Update signing (repository secrets UPDATE_SIGNING_KEY and UPDATE_PUBLIC_KEY, see packaging/update-signing.sh; the
@@ -71,7 +73,10 @@ jobs:
         with:
           global-json-file: global.json
       - name: Publish
-        run: dotnet publish src/Snipnova.Desktop -c Release -r win-x64 --self-contained true -p:Version=$env:VERSION -o publish
+        run: dotnet publish src/Snipnova.Desktop -c Release -r win-x64 -p:Version=$env:VERSION -o publish
+      - name: Start the published application
+        shell: bash
+        run: bash packaging/smoke-test.sh publish
       - name: Build the installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -89,8 +94,14 @@ jobs:
     needs: version
     strategy:
       matrix:
-        rid: [linux-x64, linux-arm64]
-    runs-on: ubuntu-latest
+        # Each architecture on its own runner: Native AOT does not compile for another one without a sysroot.
+        # A fixed image and not ubuntu-latest: its glibc is the oldest one the release runs on (see glibc-floor.sh).
+        include:
+          - rid: linux-x64
+            os: ubuntu-24.04
+          - rid: linux-arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -98,8 +109,23 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      # clang and zlib link the native executable; Xvfb and the X11 libraries are for starting it afterwards.
+      - name: Install the native toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev xvfb xauth libx11-6 libice6 libsm6 libfontconfig1
       - name: Publish
-        run: dotnet publish src/Snipnova.Desktop -c Release -r ${{ matrix.rid }} --self-contained true -p:Version="$VERSION" -o publish
+        run: dotnet publish src/Snipnova.Desktop -c Release -r ${{ matrix.rid }} -p:Version="$VERSION" -o publish
+      # 2.39 is the glibc of Ubuntu 24.04. Raise it only together with the image, and knowingly.
+      - name: Check the glibc the application needs
+        run: |
+          set -euo pipefail
+          FLOOR="$(objdump -T publish/Snipnova | bash packaging/glibc-floor.sh 2.39)"
+          echo "::notice::Snipnova for ${{ matrix.rid }} needs glibc $FLOOR or newer"
+      - name: Start the published application
+        env:
+          XDG_SESSION_TYPE: x11
+        run: xvfb-run -a bash packaging/smoke-test.sh publish
       - name: Pack the archive
         run: bash packaging/package-linux.sh publish "$VERSION" ${{ matrix.rid }} dist
       - uses: actions/upload-artifact@v6

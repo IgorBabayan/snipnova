@@ -1,7 +1,8 @@
 ; Inno Setup script for Snipnova.
 ; Built by .github/workflows/release.yml, which passes:
 ;   /DAppVersion=x.y.z  /DSourceDir=<publish folder>  /DOutputDir=<output folder>
-; Local build (after `dotnet publish src\Snipnova.Desktop -c Release -r win-x64 --self-contained -o publish`):
+; Local build (after `dotnet publish src\Snipnova.Desktop -c Release -r win-x64 -o publish`, which compiles the
+; application ahead of time and needs the "Desktop development with C++" workload of Visual Studio):
 ;   iscc /DAppVersion=0.1.0 /DSourceDir=..\publish /DOutputDir=..\dist installer\Snipnova.iss
 
 #ifndef AppVersion
@@ -60,7 +61,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Without the debug symbols: nothing reads them on the user's machine.
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
