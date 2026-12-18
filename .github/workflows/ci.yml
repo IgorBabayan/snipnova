@@ -43,3 +43,40 @@ jobs:
         run: |
           bash packaging/tests/packaging-tests.sh
           bash packaging/tests/update-signing-tests.sh
+
+  # The release is compiled ahead of time. The analyzers catch most of what that cannot compile during the build
+  # above; the rest only shows when the application is published and started, so that is done here too. Not on
+  # release itself, where the release workflow publishes and starts every package it ships.
+  native-aot:
+    name: Native AOT (${{ matrix.os }})
+    if: github.ref != 'refs/heads/release'
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Linux image of the release workflow, for the same glibc.
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Install the native toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev xvfb xauth libx11-6 libice6 libsm6 libfontconfig1
+      - name: Publish
+        run: dotnet publish src/Snipnova.Desktop -c Release -o publish
+      - name: Check the glibc the application needs
+        if: runner.os == 'Linux'
+        run: objdump -T publish/Snipnova | bash packaging/glibc-floor.sh 2.39
+      - name: Start the published application (Linux)
+        if: runner.os == 'Linux'
+        env:
+          XDG_SESSION_TYPE: x11
+        run: xvfb-run -a bash packaging/smoke-test.sh publish
+      - name: Start the published application (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash packaging/smoke-test.sh publish

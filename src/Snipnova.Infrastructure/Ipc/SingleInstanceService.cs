@@ -9,43 +9,58 @@ namespace Snipnova.Infrastructure.Ipc;
 /// </summary>
 public sealed class SingleInstanceService : IDisposable
 {
+    private readonly string _name;
     private readonly string _pipeName;
-    private readonly string _mutexName;
     private readonly CancellationTokenSource _cts = new();
-    private Mutex? _mutex;
+    private IDisposable? _claim;
 
     public SingleInstanceService(string? name = null)
     {
-        name ??= $"snipnova-{Environment.UserName}";
-        if (OperatingSystem.IsWindows())
-        {
-            // One instance per logon session: every session has its own desktop, clipboard and tray.
-            _mutexName = $@"Local\{name}";
-            _pipeName = $"{name}-{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
-        }
-        else
-        {
-            // Unnamed-scope mutexes are per terminal session on Unix, so a launch from a compositor key binding
-            // would not see an instance started by the desktop's autostart. The global scope is still per user
-            // because the name contains the user name.
-            _mutexName = $@"Global\{name}";
-            _pipeName = name;
-        }
+        _name = name ?? $"snipnova-{Environment.UserName}";
+        // Windows: one instance per logon session, since every session has its own desktop, clipboard and tray.
+        // Linux: one per user, so a launch from a compositor key binding finds the instance that the desktop's
+        // autostart started in another terminal session.
+        _pipeName = OperatingSystem.IsWindows() ? $"{_name}-{System.Diagnostics.Process.GetCurrentProcess().SessionId}" : _name;
     }
+
+    /// <summary>
+    /// The file whose lock is the claim outside Windows. It is left behind on purpose: the lock ends with the
+    /// process, even one that crashed, and deleting the file would let two later starts lock different files.
+    /// </summary>
+    public static string LockFilePath(string name) => Path.Combine(Path.GetTempPath(), name + ".lock");
 
     /// <summary>Returns true when this process is the first instance. The claim is held until <see cref="Dispose"/>.</summary>
     public bool TryBecomePrimary()
     {
-        if (_mutex is not null) return true;
-        var mutex = new Mutex(initiallyOwned: true, _mutexName, out var createdNew);
-        if (createdNew)
+        if (_claim is not null) return true;
+
+        if (OperatingSystem.IsWindows())
         {
-            _mutex = mutex;
-            return true;
+            var mutex = new Mutex(initiallyOwned: true, $@"Local\{_name}", out var createdNew);
+            if (createdNew) _claim = mutex;
+            else mutex.Dispose();
+            return createdNew;
         }
 
-        mutex.Dispose();
-        return false;
+        // Not a named mutex: outside Windows the natively compiled application only sees those inside its own
+        // process, so every launch would take itself for the first. A file opened without sharing is locked
+        // with flock, which holds between processes however they were compiled.
+        try
+        {
+            _claim = new FileStream(LockFilePath(_name), new FileStreamOptions
+            {
+                Mode = FileMode.OpenOrCreate,
+                Access = FileAccess.ReadWrite,
+                Share = FileShare.None,
+                BufferSize = 0,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+            });
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Raised on a background thread with the arguments of a second launch.</summary>
@@ -75,8 +90,8 @@ public sealed class SingleInstanceService : IDisposable
     {
         _cts.Cancel();
         _cts.Dispose();
-        _mutex?.Dispose();
-        _mutex = null;
+        _claim?.Dispose();
+        _claim = null;
     }
 
     private async Task ListenAsync()

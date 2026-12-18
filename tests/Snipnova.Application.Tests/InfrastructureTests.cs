@@ -805,14 +805,18 @@ public class SettingsViewModelTests
     }
 }
 
-public class SingleInstanceTests
+public class SingleInstanceTests : IDisposable
 {
+    private readonly string _name = "snipnova-test-" + Guid.NewGuid().ToString("N");
+
+    // Outside Windows a claim leaves its lock file behind; the tests do not.
+    public void Dispose() => File.Delete(SingleInstanceService.LockFilePath(_name));
+
     [Fact]
     public async Task Second_instance_forwards_its_arguments_to_the_first()
     {
-        var name = "snipnova-test-" + Guid.NewGuid().ToString("N");
-        using var primary = new SingleInstanceService(name);
-        using var secondary = new SingleInstanceService(name);
+        using var primary = new SingleInstanceService(_name);
+        using var secondary = new SingleInstanceService(_name);
 
         Assert.True(primary.TryBecomePrimary());
         Assert.False(secondary.TryBecomePrimary());
@@ -829,19 +833,52 @@ public class SingleInstanceTests
     [Fact]
     public void Sending_without_a_running_instance_fails_fast()
     {
-        using var lonely = new SingleInstanceService("snipnova-test-" + Guid.NewGuid().ToString("N"));
+        using var lonely = new SingleInstanceService(_name);
         Assert.False(lonely.TrySendToRunningInstance(["--settings"], timeoutMs: 100));
     }
 
     [Fact]
     public void The_claim_is_released_on_dispose()
     {
-        var name = "snipnova-test-" + Guid.NewGuid().ToString("N");
-        var first = new SingleInstanceService(name);
+        var first = new SingleInstanceService(_name);
         Assert.True(first.TryBecomePrimary());
         first.Dispose();
 
-        using var second = new SingleInstanceService(name);
+        using var second = new SingleInstanceService(_name);
         Assert.True(second.TryBecomePrimary());
+    }
+
+    [Fact]
+    public void Claiming_twice_keeps_the_claim()
+    {
+        using var primary = new SingleInstanceService(_name);
+        using var secondary = new SingleInstanceService(_name);
+
+        Assert.True(primary.TryBecomePrimary());
+        Assert.True(primary.TryBecomePrimary());
+        Assert.False(secondary.TryBecomePrimary());
+    }
+
+    [Fact]
+    public void A_lock_file_left_by_an_instance_that_is_gone_does_not_block_the_next_start()
+    {
+        // The claim outside Windows is the lock on this file, not the file: a crashed instance leaves the file.
+        if (OperatingSystem.IsWindows()) return;
+        using (var first = new SingleInstanceService(_name)) Assert.True(first.TryBecomePrimary());
+        Assert.True(File.Exists(SingleInstanceService.LockFilePath(_name)));
+
+        using var next = new SingleInstanceService(_name);
+        using var late = new SingleInstanceService(_name);
+        Assert.True(next.TryBecomePrimary());
+        Assert.False(late.TryBecomePrimary());
+    }
+
+    [Fact]
+    public void The_lock_file_is_private_to_the_user()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var primary = new SingleInstanceService(_name);
+        Assert.True(primary.TryBecomePrimary());
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(SingleInstanceService.LockFilePath(_name)));
     }
 }
