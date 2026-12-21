@@ -14,6 +14,44 @@ public enum CaptureMode
 
 public sealed record MonitorInfo(int Index, string Name, ScreenRect Bounds, double Scaling, bool IsPrimary);
 
+public static class MonitorLayout
+{
+    /// <summary>
+    /// Turns what the system reported into the monitors a capture can use. A monitor without an area is dropped:
+    /// that is what a display looks like when it was asked about in the middle of a mode change. When nothing
+    /// usable is left, <paramref name="desktopBounds"/> stands in as one monitor, so the screen stays capturable.
+    /// </summary>
+    public static IReadOnlyList<MonitorInfo> Normalize(
+        IReadOnlyList<MonitorInfo> reported, ScreenRect desktopBounds = default, double desktopScaling = 1)
+    {
+        var usable = 0;
+        for (var i = 0; i < reported.Count; i++)
+            if (!reported[i].Bounds.IsEmpty) usable++;
+
+        // The usual case: everything is usable and already numbered, so nothing is allocated.
+        if (usable == reported.Count && usable > 0) return reported;
+
+        if (usable == 0)
+        {
+            return desktopBounds.IsEmpty
+                ? []
+                : [new MonitorInfo(0, "Display 1", desktopBounds, desktopScaling > 0 ? desktopScaling : 1, IsPrimary: true)];
+        }
+
+        var result = new MonitorInfo[usable];
+        var next = 0;
+        for (var i = 0; i < reported.Count; i++)
+        {
+            var monitor = reported[i];
+            if (monitor.Bounds.IsEmpty) continue;
+            result[next] = monitor.Index == next ? monitor : monitor with { Index = next };
+            next++;
+        }
+
+        return result;
+    }
+}
+
 /// <summary>A top-level window. <see cref="Bounds"/> is the visible frame in virtual-desktop pixels, without drop shadow.</summary>
 public sealed record WindowInfo(nint Handle, string Title, string AppName, ScreenRect Bounds, int ProcessId);
 

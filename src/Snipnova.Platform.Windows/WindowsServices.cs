@@ -108,6 +108,7 @@ public static class WindowsServiceCollectionExtensions
     public static IServiceCollection AddSnipnovaWindows(this IServiceCollection services) => services
         .AddSingleton<IPlatformCapabilitiesService, WindowsCapabilitiesService>()
         .AddSingleton<IScreenCaptureService, WindowsScreenCaptureService>()
+        .AddSingleton<IMonitorService, WindowsMonitorService>()
         .AddSingleton<WindowsWindowService>()
         .AddSingleton<IWindowEnumerationService>(sp => sp.GetRequiredService<WindowsWindowService>())
         .AddSingleton<IWindowCaptureService>(sp => sp.GetRequiredService<WindowsWindowService>())

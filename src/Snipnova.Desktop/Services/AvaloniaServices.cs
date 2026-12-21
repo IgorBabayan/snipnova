@@ -47,7 +47,7 @@ public sealed class AvaloniaMonitorService(HostWindowProvider host) : IMonitorSe
                 new ScreenRect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height), s.Scaling, s.IsPrimary);
         }
 
-        return result;
+        return MonitorLayout.Normalize(result);
     }
 }
 

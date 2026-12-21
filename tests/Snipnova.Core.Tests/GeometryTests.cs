@@ -239,6 +239,58 @@ public class WindowGeometryTests
     }
 }
 
+public class MonitorLayoutTests
+{
+    private static readonly ScreenRect Desktop = new(0, 0, 2560, 1440);
+
+    private static MonitorInfo Monitor(int index, ScreenRect bounds, bool primary = false) =>
+        new(index, $"Display {index + 1}", bounds, 1.25, primary);
+
+    [Fact]
+    public void Usable_monitors_are_returned_as_reported()
+    {
+        IReadOnlyList<MonitorInfo> reported = [Monitor(0, new ScreenRect(-1920, 0, 1920, 1080)), Monitor(1, Desktop, primary: true)];
+
+        Assert.Same(reported, MonitorLayout.Normalize(reported, Desktop));
+    }
+
+    [Fact]
+    public void A_monitor_without_an_area_is_dropped_and_the_rest_renumbered()
+    {
+        var kept = Monitor(1, Desktop, primary: true);
+
+        var result = MonitorLayout.Normalize([Monitor(0, ScreenRect.Empty), kept, Monitor(2, new ScreenRect(2560, 0, 0, 1440))], Desktop);
+
+        var only = Assert.Single(result);
+        Assert.Equal(kept with { Index = 0 }, only);
+    }
+
+    [Fact]
+    public void The_desktop_stands_in_when_no_monitor_is_usable()
+    {
+        var result = MonitorLayout.Normalize([Monitor(0, ScreenRect.Empty)], Desktop, 1.5);
+
+        var only = Assert.Single(result);
+        Assert.Equal(new MonitorInfo(0, "Display 1", Desktop, 1.5, IsPrimary: true), only);
+        Assert.Equal(Desktop, CoordinateMapper.VirtualBounds(result.Select(m => m.Bounds)));
+    }
+
+    [Fact]
+    public void The_desktop_stands_in_when_nothing_was_reported() =>
+        Assert.Equal(Desktop, Assert.Single(MonitorLayout.Normalize([], Desktop)).Bounds);
+
+    [Fact]
+    public void The_stand_in_never_has_an_unusable_scaling() =>
+        Assert.Equal(1, Assert.Single(MonitorLayout.Normalize([], Desktop, 0)).Scaling);
+
+    [Fact]
+    public void Nothing_is_invented_when_the_desktop_is_unknown_too()
+    {
+        Assert.Empty(MonitorLayout.Normalize([]));
+        Assert.Empty(MonitorLayout.Normalize([Monitor(0, ScreenRect.Empty)]));
+    }
+}
+
 public class PixelBufferTests
 {
     [Fact]
