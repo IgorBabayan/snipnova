@@ -1,6 +1,7 @@
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Snipnova.Application.Abstractions;
 using Snipnova.Application.Capture;
 using Snipnova.Application.Hotkeys;
@@ -46,7 +47,6 @@ public sealed class App : Avalonia.Application
         services
             .AddSingleton(Instance ?? new SingleInstanceService())
             .AddSingleton<HostWindowProvider>()
-            .AddSingleton<IMonitorService, AvaloniaMonitorService>()
             .AddSingleton<IClipboardService, AvaloniaClipboardService>()
             .AddSingleton<IDialogService, AvaloniaDialogService>()
             .AddSingleton<INotificationService, ToastNotificationService>()
@@ -58,6 +58,9 @@ public sealed class App : Avalonia.Application
             .AddSingleton<CaptureCoordinator>()
             .AddSingleton<HotkeyManager>()
             .AddSingleton<AppController>();
+
+        // Windows reads its monitors natively; everywhere else the windowing toolkit is asked.
+        services.TryAddSingleton<IMonitorService, AvaloniaMonitorService>();
 
         return services.BuildServiceProvider();
     }
