@@ -132,6 +132,16 @@ public interface IScreenshotStorageService
     Task<string> SaveAsAsync(PixelBuffer image, string path, OutputSettings settings, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// The folder the system itself keeps screenshots in. Only registered where the system defines one; elsewhere the
+/// default is a folder inside the user's pictures.
+/// </summary>
+public interface ISystemScreenshotFolder
+{
+    /// <summary>Null when the system could not tell. The folder may not exist yet.</summary>
+    string? Resolve();
+}
+
 public interface IMonitorService
 {
     IReadOnlyList<MonitorInfo> GetMonitors();

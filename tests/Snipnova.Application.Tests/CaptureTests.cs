@@ -43,6 +43,7 @@ public class CaptureOutputPipelineTests
         Assert.Equal("/pictures/Screenshot/auto.png", result.SavedPath);
         Assert.Empty(_clipboard.Images);
         Assert.Equal("Screenshot saved", result.Message);
+        Assert.Equal(result.SavedPath, result.Detail);
     }
 
     [Fact]

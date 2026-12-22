@@ -1,4 +1,5 @@
 using SkiaSharp;
+using Snipnova.Application.Abstractions;
 using Snipnova.Application.Capture;
 using Snipnova.Application.Startup;
 using Snipnova.Application.Hotkeys;
@@ -137,8 +138,50 @@ public class ScreenshotStorageTests : IDisposable
         Assert.Equal(Path.Combine(_temp.Path, "Screenshot"), _storage.ResolveDirectory(new OutputSettings()));
 
     [Fact]
-    public void A_configured_directory_wins() =>
-        Assert.Equal("/custom/place", _storage.ResolveDirectory(new OutputSettings { Directory = "/custom/place" }));
+    public void A_configured_directory_wins()
+    {
+        var settings = new OutputSettings { Directory = "/custom/place" };
+        Assert.Equal("/custom/place", _storage.ResolveDirectory(settings));
+        Assert.Equal("/custom/place", CreateWithSystemFolder(Path.Combine(_temp.Path, "Screenshots")).ResolveDirectory(settings));
+    }
+
+    [Fact]
+    public async Task The_system_screenshot_folder_is_the_default_where_there_is_one()
+    {
+        var folder = Path.Combine(_temp.Path, "OneDrive", "Screenshots");
+        var storage = CreateWithSystemFolder(folder);
+        Assert.Equal(folder, storage.ResolveDirectory(new OutputSettings()));
+
+        using var image = TestImages.Gradient(4, 4);
+        var path = await storage.SaveAsync(image, new OutputSettings(), Timestamp, TestContext.Current.CancellationToken);
+        Assert.Equal(folder, Path.GetDirectoryName(path));
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public void An_unknown_system_screenshot_folder_falls_back_to_pictures() =>
+        Assert.Equal(Path.Combine(_temp.Path, "Screenshot"), CreateWithSystemFolder(null).ResolveDirectory(new OutputSettings()));
+
+    [Fact]
+    public void Windows_reports_its_screenshot_folder()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Known folders only exist on Windows.");
+            return;
+        }
+
+        var folder = new Snipnova.Platform.Windows.WindowsScreenshotFolder().Resolve();
+        Assert.True(Path.IsPathFullyQualified(folder!), folder);
+    }
+
+    private ScreenshotStorageService CreateWithSystemFolder(string? folder) =>
+        new(new SkiaImageEncoderService(), () => _temp.Path, new FakeSystemScreenshotFolder(folder));
+
+    private sealed class FakeSystemScreenshotFolder(string? folder) : ISystemScreenshotFolder
+    {
+        public string? Resolve() => folder;
+    }
 
     [Fact]
     public async Task Saving_creates_the_directory_and_uses_the_pattern()

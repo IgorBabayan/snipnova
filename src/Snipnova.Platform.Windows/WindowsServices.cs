@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Win32;
 using Snipnova.Application.Abstractions;
@@ -90,6 +91,32 @@ public sealed class WindowsPrintScreenOverride : ISystemShortcutOverride
     }
 }
 
+/// <summary>
+/// The Screenshots known folder, which Win+Print Screen and Snipping Tool save to. Asking the shell instead of
+/// appending a name to the pictures folder follows a folder that was moved, for example into OneDrive.
+/// </summary>
+public sealed class WindowsScreenshotFolder : ISystemScreenshotFolder
+{
+    private static readonly Guid Screenshots = new("b7bede81-df94-4682-a7d8-57a52620b86f");
+
+    public unsafe string? Resolve()
+    {
+        var id = Screenshots;
+        char* path = null;
+        try
+        {
+            // Not verified: the folder is only created with the first screenshot.
+            var result = Interop.NativeMethods.SHGetKnownFolderPath(&id, Interop.NativeMethods.KF_FLAG_DONT_VERIFY, 0, &path);
+            return result >= 0 && path is not null && *path != '\0' ? new string(path) : null;
+        }
+        finally
+        {
+            // The shell asks for this even when the call failed; freeing null does nothing.
+            Marshal.FreeCoTaskMem((nint)path);
+        }
+    }
+}
+
 public sealed class WindowsCapabilitiesService : IPlatformCapabilitiesService
 {
     public PlatformCapabilities Current { get; } = Create(WindowsPrintScreenOverride.IsEnabled());
@@ -114,6 +141,7 @@ public static class WindowsServiceCollectionExtensions
         .AddSingleton<IWindowCaptureService>(sp => sp.GetRequiredService<WindowsWindowService>())
         .AddSingleton<IGlobalHotkeyService, WindowsHotkeyService>()
         .AddSingleton<IAutoStartService, WindowsAutoStartService>()
+        .AddSingleton<ISystemScreenshotFolder, WindowsScreenshotFolder>()
         .AddSingleton<ISystemShortcutOverride, WindowsPrintScreenOverride>()
         .AddSingleton<ITrayMenuPlacementService, WindowsTrayMenuPlacementService>();
 }
