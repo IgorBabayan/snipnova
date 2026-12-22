@@ -62,8 +62,11 @@ public sealed class SettingsWindowService(IServiceProvider services, HostWindowP
 public sealed class SystemTrayService : ISystemTrayService, IDisposable
 {
     private readonly TrayIcon _icon;
+    private readonly IDisposable? _menuPositioner;
 
-    public SystemTrayService(AppController controller, ISettingsWindowService settingsWindow, IPlatformCapabilitiesService capabilities)
+    public SystemTrayService(
+        AppController controller, ISettingsWindowService settingsWindow, IPlatformCapabilitiesService capabilities,
+        ITrayMenuPlacementService? menuPlacement = null)
     {
         var caps = capabilities.Current;
         var menu = new NativeMenu();
@@ -94,12 +97,15 @@ public sealed class SystemTrayService : ISystemTrayService, IDisposable
         // A TrayIcon is only given a platform implementation once it belongs to the application's icon
         // collection. One that is merely constructed and held never reaches the system tray on any platform.
         TrayIcon.SetIcons(Avalonia.Application.Current!, new TrayIcons { _icon });
+
+        if (menuPlacement is not null) _menuPositioner = TrayMenuPositioner.Attach(menuPlacement);
     }
 
     public void SetVisible(bool visible) => _icon.IsVisible = visible;
 
     public void Dispose()
     {
+        _menuPositioner?.Dispose();
         if (Avalonia.Application.Current is { } app) TrayIcon.SetIcons(app, new TrayIcons());
         _icon.Dispose();
     }

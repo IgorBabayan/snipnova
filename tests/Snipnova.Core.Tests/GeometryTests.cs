@@ -239,6 +239,73 @@ public class WindowGeometryTests
     }
 }
 
+public class TrayMenuPlacementTests
+{
+    // A 1920x1080 monitor with a 48 pixel taskbar along the bottom, and a 24 pixel icon inside that taskbar.
+    private static readonly ScreenRect Work = new(0, 0, 1920, 1032);
+    private static readonly ScreenRect TaskbarIcon = new(1700, 1044, 24, 24);
+
+    [Fact]
+    public void Menu_of_a_taskbar_icon_rests_on_the_taskbar_and_is_centred_on_the_icon()
+    {
+        var at = TrayMenuPlacement.Place(new TrayMenuAnchor(TaskbarIcon, Work), 200, 300);
+        Assert.Equal(new ScreenPoint(1612, 732), at);
+        Assert.True(Work.Contains(new ScreenRect(at.X, at.Y, 200, 300)));
+    }
+
+    [Fact]
+    public void Menu_of_an_icon_in_the_overflow_flyout_ends_at_the_top_of_the_icon()
+    {
+        var icon = new ScreenRect(1760, 940, 24, 24);
+        Assert.Equal(new ScreenPoint(1672, 640), TrayMenuPlacement.Place(new TrayMenuAnchor(icon, Work), 200, 300));
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(300)]
+    [InlineData(700)]
+    public void Menu_never_reaches_below_the_top_of_the_icon_whatever_its_height(int height)
+    {
+        var at = TrayMenuPlacement.Place(new TrayMenuAnchor(TaskbarIcon, Work), 200, height);
+        Assert.True(at.Y >= Work.Y);
+        Assert.True(at.Y + height <= TaskbarIcon.Y);
+    }
+
+    [Fact]
+    public void Menu_stays_on_the_monitor_when_the_icon_is_at_its_edge()
+    {
+        var right = TrayMenuPlacement.Place(new TrayMenuAnchor(new ScreenRect(1890, 1044, 24, 24), Work), 200, 300);
+        Assert.Equal(new ScreenPoint(1720, 732), right);
+
+        // A secondary monitor to the left of the primary one has negative coordinates.
+        var work = new ScreenRect(-1920, 0, 1920, 1032);
+        var left = TrayMenuPlacement.Place(new TrayMenuAnchor(new ScreenRect(-1915, 1044, 24, 24), work), 200, 300);
+        Assert.Equal(new ScreenPoint(-1920, 732), left);
+    }
+
+    [Fact]
+    public void Menu_goes_below_the_icon_only_when_there_is_no_room_above()
+    {
+        // Taskbar docked to the top of the screen.
+        var work = new ScreenRect(0, 48, 1920, 1032);
+        var at = TrayMenuPlacement.Place(new TrayMenuAnchor(new ScreenRect(1700, 12, 24, 24), work), 200, 300);
+        Assert.Equal(new ScreenPoint(1612, 48), at);
+    }
+
+    [Fact]
+    public void Menu_is_placed_above_the_pointer_when_the_icon_is_unknown()
+    {
+        var pointer = new ScreenRect(1711, 1050, 1, 1);
+        Assert.Equal(new ScreenPoint(1612, 732), TrayMenuPlacement.Place(new TrayMenuAnchor(pointer, Work), 200, 300));
+    }
+
+    [Fact]
+    public void Menu_is_placed_above_the_icon_when_the_work_area_is_unknown()
+    {
+        Assert.Equal(new ScreenPoint(1612, 744), TrayMenuPlacement.Place(new TrayMenuAnchor(TaskbarIcon, default), 200, 300));
+    }
+}
+
 public class MonitorLayoutTests
 {
     private static readonly ScreenRect Desktop = new(0, 0, 2560, 1440);

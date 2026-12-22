@@ -114,5 +114,6 @@ public static class WindowsServiceCollectionExtensions
         .AddSingleton<IWindowCaptureService>(sp => sp.GetRequiredService<WindowsWindowService>())
         .AddSingleton<IGlobalHotkeyService, WindowsHotkeyService>()
         .AddSingleton<IAutoStartService, WindowsAutoStartService>()
-        .AddSingleton<ISystemShortcutOverride, WindowsPrintScreenOverride>();
+        .AddSingleton<ISystemShortcutOverride, WindowsPrintScreenOverride>()
+        .AddSingleton<ITrayMenuPlacementService, WindowsTrayMenuPlacementService>();
 }
