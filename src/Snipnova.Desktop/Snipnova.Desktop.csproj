@@ -4,6 +4,10 @@
     <AssemblyName>Snipnova</AssemblyName>
     <RootNamespace>Snipnova.Desktop</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Embedded in Snipnova.exe: the taskbar, shortcuts and Explorer read the icon from the executable. -->
+    <ApplicationIcon>Assets\Snipnova.ico</ApplicationIcon>
+    <!-- AppIcon loads the same file as a resource, so Avalonia's own copy of it would only add size. -->
+    <AvaloniaIncludeApplicationIconAsWindowIcon>false</AvaloniaIncludeApplicationIconAsWindowIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <TieredPGO>true</TieredPGO>
     <TieredCompilation>true</TieredCompilation>
@@ -20,6 +24,9 @@
     <!-- The native debug symbols are five times the size of the application; they stay out of the packages. -->
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
   </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\Snipnova.ico" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Snipnova.Application\Snipnova.Application.csproj" />
     <ProjectReference Include="..\Snipnova.Infrastructure\Snipnova.Infrastructure.csproj" />

@@ -2,25 +2,31 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 
 namespace Snipnova.Desktop.Services;
 
-/// <summary>The Snipnova mark, drawn from vector primitives so no bitmap asset has to be shipped or decoded.</summary>
+/// <summary>The Snipnova mark: drawn from vector primitives inside the application, an icon file for the system.</summary>
 public static class AppIcon
 {
+    private static readonly Uri IconUri = new("avares://Snipnova/Assets/Snipnova.ico");
+
     private static Bitmap? _bitmap;
     private static WindowIcon? _windowIcon;
 
     public static Bitmap Bitmap => _bitmap ??= Render(64);
 
+    /// <summary>
+    /// The icon of the windows, the taskbar and the tray. It is an .ico and not the drawing below: Windows picks
+    /// the size it needs from it and gets a real icon handle, where Avalonia turns any other image into a cursor
+    /// handle of a single size. Reading it is also cheaper than drawing and encoding a PNG at every start.
+    /// </summary>
     public static WindowIcon WindowIcon
     {
         get
         {
             if (_windowIcon is not null) return _windowIcon;
-            using var stream = new MemoryStream();
-            Bitmap.Save(stream, new PngBitmapEncoderOptions());
-            stream.Position = 0;
+            using var stream = AssetLoader.Open(IconUri);
             return _windowIcon = new WindowIcon(stream);
         }
     }
