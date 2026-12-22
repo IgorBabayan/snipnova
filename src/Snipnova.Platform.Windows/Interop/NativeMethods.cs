@@ -105,6 +105,16 @@ internal struct MSG
     public uint lPrivate;
 }
 
+/// <summary>Names a tray icon by the window that owns it and the id that window gave it.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct NOTIFYICONIDENTIFIER
+{
+    public uint cbSize;
+    public nint hWnd;
+    public uint uID;
+    public Guid guidItem;
+}
+
 internal static unsafe partial class NativeMethods
 {
     public const uint SRCCOPY = 0x00CC0020;
@@ -151,6 +161,8 @@ internal static unsafe partial class NativeMethods
     public static partial bool GetMonitorInfo(nint monitor, MONITORINFO* info);
     [LibraryImport("shcore.dll")] public static partial int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
     [LibraryImport("user32.dll")] public static partial uint GetDpiForSystem();
+    public const uint MONITOR_DEFAULTTONEAREST = 2;
+    [LibraryImport("user32.dll")] public static partial nint MonitorFromRect(RECT* rect, uint flags);
     [LibraryImport("user32.dll")] public static partial int GetSystemMetrics(int index);
 
     // Cursor and icons
@@ -181,6 +193,11 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
     public static partial nint SendMessageTimeout(nint hwnd, uint msg, nuint wParam, nint lParam, uint flags, uint timeout, out nint result);
     [LibraryImport("dwmapi.dll")] public static partial int DwmGetWindowAttribute(nint hwnd, uint attribute, void* value, uint size);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool EnumThreadWindows(uint threadId, delegate* unmanaged<nint, nint, int> callback, nint lParam);
+
+    // Tray
+    [LibraryImport("shell32.dll")] public static partial int Shell_NotifyIconGetRect(NOTIFYICONIDENTIFIER* identifier, RECT* iconLocation);
 
     // Processes
     [LibraryImport("kernel32.dll")] public static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);

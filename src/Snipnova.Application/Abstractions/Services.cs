@@ -171,6 +171,19 @@ public interface ISystemTrayService
     void SetVisible(bool visible);
 }
 
+/// <summary>
+/// Tells where the menu of the tray icon belongs. Only registered where the application draws that menu itself
+/// (Windows); elsewhere the desktop draws and places it.
+/// </summary>
+public interface ITrayMenuPlacementService
+{
+    /// <summary>The tray icon and the work area of its monitor, or null when neither the icon nor the pointer can be found.</summary>
+    TrayMenuAnchor? Locate();
+
+    /// <summary>The bounds of a native window in physical pixels, or null when it cannot be measured.</summary>
+    ScreenRect? GetWindowBounds(nint window);
+}
+
 public interface IAutoStartService
 {
     bool IsEnabled();
