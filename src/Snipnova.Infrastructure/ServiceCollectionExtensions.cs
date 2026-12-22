@@ -23,7 +23,8 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddSnipnovaInfrastructure(this IServiceCollection services) => services
         .AddSingleton<ISettingsService>(_ => new JsonSettingsService())
         .AddSingleton<IImageEncoderService, SkiaImageEncoderService>()
-        .AddSingleton<IScreenshotStorageService>(sp => new ScreenshotStorageService(sp.GetRequiredService<IImageEncoderService>()))
+        .AddSingleton<IScreenshotStorageService>(sp => new ScreenshotStorageService(
+            sp.GetRequiredService<IImageEncoderService>(), systemFolder: sp.GetService<ISystemScreenshotFolder>()))
         .AddSingleton<IShellService, ShellService>()
         .AddSingleton<IAnnotationFlattener, SkiaAnnotationFlattener>()
         .AddSingleton<IFontService, SkiaFontService>()

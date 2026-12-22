@@ -5,7 +5,8 @@ using Snipnova.Core.Storage;
 
 namespace Snipnova.Infrastructure.Storage;
 
-public sealed class ScreenshotStorageService(IImageEncoderService encoder, Func<string>? picturesDirectory = null) : IScreenshotStorageService
+public sealed class ScreenshotStorageService(
+    IImageEncoderService encoder, Func<string>? picturesDirectory = null, ISystemScreenshotFolder? systemFolder = null) : IScreenshotStorageService
 {
     public const string DefaultFolderName = "Screenshot";
 
@@ -13,7 +14,7 @@ public sealed class ScreenshotStorageService(IImageEncoderService encoder, Func<
 
     public string ResolveDirectory(OutputSettings settings) =>
         string.IsNullOrWhiteSpace(settings.Directory)
-            ? Path.Combine(_picturesDirectory(), DefaultFolderName)
+            ? systemFolder?.Resolve() ?? Path.Combine(_picturesDirectory(), DefaultFolderName)
             : Environment.ExpandEnvironmentVariables(settings.Directory);
 
     public Task<string> SaveAsync(PixelBuffer image, OutputSettings settings, DateTime timestamp, CancellationToken cancellationToken)

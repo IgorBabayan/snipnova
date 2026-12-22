@@ -18,7 +18,8 @@ public sealed record CaptureOutputResult(bool Copied, string? SavedPath, IReadOn
         _ => Errors.Count > 0 ? "Screenshot failed" : "Screenshot discarded",
     };
 
-    public string? Detail => Errors.Count > 0 ? string.Join(" ", Errors) : SavedPath is null ? null : Path.GetFileName(SavedPath);
+    /// <summary>The full path of a saved screenshot: a file name alone does not tell which folder to look in.</summary>
+    public string? Detail => Errors.Count > 0 ? string.Join(" ", Errors) : SavedPath;
 }
 
 /// <summary>Delivers a finished screenshot to the clipboard and/or disk. Both targets work independently of each other.</summary>

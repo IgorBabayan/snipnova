@@ -49,7 +49,7 @@ public sealed class OutputSettings
 {
     public bool CopyToClipboard { get; set; } = true;
     public bool SaveToFile { get; set; }
-    /// <summary>Null or empty means "Pictures/Screenshot" inside the user's pictures folder.</summary>
+    /// <summary>Null or empty means the default: the system's Screenshots folder on Windows, "Screenshot" inside the user's pictures folder elsewhere.</summary>
     public string? Directory { get; set; }
     public ImageFormat Format { get; set; } = ImageFormat.Png;
     public int Quality { get; set; } = 90;

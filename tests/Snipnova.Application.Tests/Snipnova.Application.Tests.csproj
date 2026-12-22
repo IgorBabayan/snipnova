@@ -9,6 +9,7 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Condition="$([MSBuild]::IsOSPlatform(Linux))" />
     <ProjectReference Include="..\..\src\Snipnova.Application\Snipnova.Application.csproj" />
     <ProjectReference Include="..\..\src\Snipnova.Infrastructure\Snipnova.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Snipnova.Platform.Windows\Snipnova.Platform.Windows.csproj" />
     <!-- Only built and copied: AppIconTests reads the icon out of the application. -->
     <ProjectReference Include="..\..\src\Snipnova.Desktop\Snipnova.Desktop.csproj" ReferenceOutputAssembly="false" OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\src\Snipnova.Desktop\Assets\Snipnova.ico" Link="Snipnova.ico" CopyToOutputDirectory="PreserveNewest" />

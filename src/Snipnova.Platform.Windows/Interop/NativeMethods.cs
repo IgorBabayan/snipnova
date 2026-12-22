@@ -199,6 +199,10 @@ internal static unsafe partial class NativeMethods
     // Tray
     [LibraryImport("shell32.dll")] public static partial int Shell_NotifyIconGetRect(NOTIFYICONIDENTIFIER* identifier, RECT* iconLocation);
 
+    // Known folders
+    public const uint KF_FLAG_DONT_VERIFY = 0x4000;
+    [LibraryImport("shell32.dll")] public static partial int SHGetKnownFolderPath(Guid* id, uint flags, nint token, char** path);
+
     // Processes
     [LibraryImport("kernel32.dll")] public static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);
     [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool CloseHandle(nint handle);
